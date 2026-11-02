@@ -60,7 +60,7 @@ Este documento lista o que **já foi tratado no código** e o que **só tu podes
 | TVmaze (séries/episódios) | 🟢 Grátis c/ atribuição | Confirmar volume; atribuição já feita |
 | Wikipedia (capas filmes) | 🟢 Grátis (CC) | Atribuição já feita |
 | TheTVDB (filmes) | 🟢 Grátis abaixo de $50k/ano de receita, c/ atribuição (link direto) | Rever escalão anualmente; acima de $50k passa a $1.000/ano |
-| TMDB | 🟡 Ainda ativo como recurso, 💸 $149/mês comercial | Remover `TMDB_KEY` depois de o TVDB estar em produção |
+| TMDB | 🔴 `TMDB_KEY` definida em produção (2026-11-02) sem licença comercial; 💸 $149/mês comercial | Código pronto (não publicado): o TMDB só corre com `TMDB_ENABLED=true`. Publicar a função `search` desliga-o sem tocar na chave; depois, retirar a `TMDB_KEY` |
 | "Onde ver" (JustWatch) | ❌ Removido | Reativar só com TMDB pago |
 | RAWG | 🔴 Comercial precisa acordo | Plano comercial **ou** migrar p/ IGDB |
 | Steam (store scraping) | 🔴 Contra ToS | Migrar p/ IGDB / API oficial |

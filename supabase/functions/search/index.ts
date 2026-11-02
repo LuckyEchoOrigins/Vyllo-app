@@ -1,3 +1,5 @@
+import { seriesCover, tmdbKey, wikiPostersEnabled } from './sources.ts'
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -178,12 +180,14 @@ async function fetchRawgCover(title: string): Promise<string | null> {
   } catch { return null }
 }
 
+const env = (name: string) => Deno.env.get(name)
+
 // ── TMDB language map ─────────────────────────────────────────────────────────
 const TMDB_LANG: Record<string, string> = { en: 'en-US', pt: 'pt-PT', es: 'es-ES', fr: 'fr-FR', de: 'de-DE' }
 
 // ── TMDB movie data ───────────────────────────────────────────────────────────
 async function fetchTmdbMovieData(title: string, year: number | null, lang = 'pt') {
-  const key = Deno.env.get('TMDB_KEY')
+  const key = tmdbKey(env)
   if (!key) return null
   const tmdbLang = TMDB_LANG[lang] || 'pt-PT'
   try {
@@ -331,18 +335,24 @@ async function wikiSearchCover(query: string): Promise<string | null> {
   return null
 }
 
-async function fetchFilmCover(title: string, year: number | null, isSeries: boolean): Promise<string | null> {
-  const tmdbKey = Deno.env.get('TMDB_KEY')
-  if (tmdbKey) {
-    try {
-      const type = isSeries ? 'tv' : 'movie'
-      const yearQ = year ? (isSeries ? `&first_air_date_year=${year}` : `&year=${year}`) : ''
-      const r = await fetch(`https://api.themoviedb.org/3/search/${type}?api_key=${tmdbKey}&query=${encodeURIComponent(title)}&language=pt-PT${yearQ}`, { signal: AbortSignal.timeout(5000) })
-      const d = await r.json()
-      const poster = d.results?.[0]?.poster_path
-      if (poster) return `https://image.tmdb.org/t/p/w500${poster}`
-    } catch { /* ignore */ }
-  }
+/** Cartaz do TMDB (so com o TMDB ligado; ver sources.ts). */
+async function fetchTmdbPoster(title: string, year: number | null, isSeries: boolean): Promise<string | null> {
+  const key = tmdbKey(env)
+  if (!key) return null
+  try {
+    const type = isSeries ? 'tv' : 'movie'
+    const yearQ = year ? (isSeries ? `&first_air_date_year=${year}` : `&year=${year}`) : ''
+    const r = await fetch(`https://api.themoviedb.org/3/search/${type}?api_key=${key}&query=${encodeURIComponent(title)}&language=pt-PT${yearQ}`, { signal: AbortSignal.timeout(5000) })
+    const d = await r.json()
+    const poster = d.results?.[0]?.poster_path
+    if (poster) return `https://image.tmdb.org/t/p/w500${poster}`
+  } catch { /* ignore */ }
+  return null
+}
+
+/** Cartaz da Wikipedia, so se WIKI_POSTERS nao estiver desligado. */
+function fetchWikiPoster(title: string, year: number | null, isSeries: boolean): Promise<string | null> {
+  if (!wikiPostersEnabled(env)) return Promise.resolve(null)
   return wikiSearchCover(`${title} ${year || ''} ${isSeries ? 'television series' : 'film'}`.trim())
 }
 
@@ -929,22 +939,23 @@ Deno.serve(async (req) => {
           cover = sg.cover
           steam_app_id = sg.appid
         } else if (item.isSeries) {
-          // Run TVmaze (episode data) and TMDB (CORS-safe cover) in parallel
+          // TVmaze (episodios) e o cartaz do TMDB (se ligado) em paralelo. A
+          // capa: TMDB, depois TVmaze, e so no fim a Wikipedia: sem o TMDB, o
+          // cartaz da Wikipedia nunca passa a frente do TVmaze.
           const [tv, tmdbCover] = await Promise.all([
             fetchTVmazeData(item.title, item.year || null),
-            fetchFilmCover(item.title, item.year || null, true),
+            fetchTmdbPoster(item.title, item.year || null, true),
           ])
+          cover = seriesCover(tmdbCover, tv?.cover)
+          if (!cover) cover = await fetchWikiPoster(item.title, item.year || null, true)
           if (tv) {
-            cover = tmdbCover || tv.cover  // prefer TMDB (supports CORS in canvas)
             if (tv.episodesPerSeason) extra.episodesPerSeason = tv.episodesPerSeason
             if (tv.totalSeasons) extra.totalSeasons = tv.totalSeasons
             if (tv.totalEps) extra.totalEps = tv.totalEps
             if (tv.synopsis) extra.synopsis = tv.synopsis
-          } else {
-            cover = tmdbCover
           }
         } else {
-          // TVDB → TMDB (só enquanto a TMDB_KEY existir) → Wikipedia
+          // TVDB → TMDB (só com TMDB_ENABLED=true) → Wikipedia (se ligada)
           const tvdb = await fetchTvdbMovieData(item.title, item.year || null, lang)
           const tm = tvdb?.cover ? tvdb : (await fetchTmdbMovieData(item.title, item.year || null, lang)) ?? tvdb
           if (tm) {
@@ -954,7 +965,8 @@ Deno.serve(async (req) => {
             if (tm.runtime) extra.runtime = tm.runtime
             if (tm.synopsis) extra.synopsis = tm.synopsis
           }
-          if (!cover) cover = await fetchFilmCover(item.title, item.year || null, false)
+          if (!cover) cover = await fetchTmdbPoster(item.title, item.year || null, false)
+          if (!cover) cover = await fetchWikiPoster(item.title, item.year || null, false)
         }
       } catch { /* ignore */ }
       return { ...item, ...extra, cover: cover || null, steam_app_id: steam_app_id || null }
