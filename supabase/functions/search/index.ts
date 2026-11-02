@@ -1,4 +1,4 @@
-import { seriesCover, tmdbKey, wikiPostersEnabled } from './sources.ts'
+import { pickTvdbMovie, pickTvmazeShow, seriesCover, tmdbKey, wikiPostersEnabled } from './sources.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -258,8 +258,10 @@ async function fetchTvdbMovieData(title: string, year: number | null, lang = 'pt
     let hits = year ? await tvdbGet(`${q}&year=${year}`) : null
     if (!Array.isArray(hits) || !hits.length) hits = await tvdbGet(q)
     if (!Array.isArray(hits) || !hits.length) return null
-    const want = normGame(title)
-    const hit = hits.find((h) => normGame(h?.name ?? '') === want || normGame(h?.translations?.eng ?? '') === want) ?? hits[0]
+    // So o filme com o mesmo nome (ou traducao/alias) e ano; nunca o primeiro
+    // resultado de outra obra.
+    const hit = pickTvdbMovie(hits, title, year)
+    if (!hit) return null
     const out: { cover: string | null; year: number | null; genre: string | null; runtime: number | null; synopsis: string | null } = {
       cover: hit.image_url || null,
       year: parseInt(hit.year) || null,
@@ -292,13 +294,9 @@ async function fetchTVmazeData(title: string, year: number | null) {
     const r = await tvmazeFetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(title)}`, 5000)
     const list = await r.json()
     if (!Array.isArray(list) || !list.length) return null
-    let best = list[0]
-    if (year) {
-      const exact = list.find((x: { show: { premiered?: string } }) => x.show?.premiered?.startsWith(String(year))) ||
-        list.find((x: { show: { premiered?: string } }) => { const py = parseInt(x.show?.premiered?.slice(0, 4) || '0'); return py && Math.abs(py - year) <= 1 })
-      if (exact) best = exact
-    }
-    const show = best.show
+    // So a serie com o mesmo nome e ano; sem ela, nem capa nem episodios.
+    const best = pickTvmazeShow(list, title, year)
+    const show = best?.show
     if (!show?.id) return null
     const cover = show.image?.original || show.image?.medium || null
     let episodesPerSeason = null, totalSeasons = null, totalEps = null
@@ -357,6 +355,8 @@ function fetchWikiPoster(title: string, year: number | null, isSeries: boolean):
 }
 
 async function fetchWikiCover(title: string, year: number | null, cat: string): Promise<string | null> {
+  // As capas de jogos da Wikipedia tambem sao, quase sempre, nao livres.
+  if (!wikiPostersEnabled(env)) return null
   return wikiSearchCover(`${title} ${year || ''} ${cat === 'game' ? 'video game' : 'film'}`.trim())
 }
 
