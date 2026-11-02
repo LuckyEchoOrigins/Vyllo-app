@@ -35,7 +35,8 @@ export function seriesCover(tmdb: string | null | undefined, tvmaze: string | nu
 
 /** Titulo para comparar: minusculas, sem acentos nem pontuacao. */
 export function normTitle(s: string): string {
-  return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+  // Grey's = Greys: o apostrofo nao separa palavras.
+  return (s || '').toLowerCase().replace(/['’]/g, '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
 }
 
 /** O ano de uma data '2017-12-01' ou de um ano '2017'; null se nao houver. */

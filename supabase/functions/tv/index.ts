@@ -15,8 +15,25 @@ function cacheSet(k: string, data: unknown) {
   CACHE.set(k, { t: Date.now(), data })
 }
 
-async function nextEpisodeOf(title: string) {
-  const ck = `tv:${(title || '').toLowerCase()}`
+/** Titulo para comparar: minusculas, sem acentos, apostrofos nem pontuacao. */
+function normTitle(s: string): string {
+  return (s || '').toLowerCase().replace(/['’]/g, '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+}
+
+/**
+ * O singlesearch devolve sempre uma serie, mesmo que seja outra: so conta a
+ * do mesmo nome e, se a app mandar o ano, a um ano de distancia no maximo.
+ */
+export function sameShow(show: { name?: string | null; premiered?: string | null } | null, title: string, year: number | null): boolean {
+  const want = normTitle(title)
+  if (!show || !want || normTitle(show.name ?? '') !== want) return false
+  const premiered = parseInt(String(show.premiered ?? '').slice(0, 4))
+  if (!year || !Number.isFinite(premiered)) return true
+  return Math.abs(premiered - year) <= 1
+}
+
+async function nextEpisodeOf(title: string, year: number | null = null) {
+  const ck = `tv:${(title || '').toLowerCase()}:${year ?? ''}`
   const hit = cacheGet(ck)
   if (hit !== null) return hit
 
@@ -27,7 +44,9 @@ async function nextEpisodeOf(title: string) {
       { signal: AbortSignal.timeout(6000) }
     )
     if (r.ok) {
-      const show = await r.json()
+      const found = await r.json()
+      // Outra serie: nem episodio nem estado, em vez dos dela.
+      const show = sameShow(found, title, year) ? found : null
       const ep = show?._embedded?.nextepisode
       if (ep && ep.airdate) {
         out = { season: ep.season, number: ep.number, name: ep.name || '', airDate: ep.airdate, status: show.status || null }
@@ -66,7 +85,8 @@ Deno.serve(async (req) => {
     if (body.action === 'next') {
       const { title } = body
       if (!title) return json({ error: 'title required' }, 400)
-      const data = await nextEpisodeOf(title)
+      const year = Number.isInteger(body.year) ? Number(body.year) : null
+      const data = await nextEpisodeOf(title, year)
       return json(data || { status: null })
     }
 

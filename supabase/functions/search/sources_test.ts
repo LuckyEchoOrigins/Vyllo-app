@@ -68,3 +68,7 @@ test('TheTVDB: nome, traducao ou alias iguais; ano perto', () => {
   assert.equal(pickTvdbMovie(hits, 'Heath', 1995), null)
   assert.equal(pickTvdbMovie([], 'Heat', 1995), null)
 })
+
+test('o apostrofo nao separa palavras', () => {
+  assert.equal(pickTvmazeShow([show("Grey's Anatomy", '2005-03-27')], 'Greys Anatomy', 2005)?.id, "Grey's Anatomy")
+})
