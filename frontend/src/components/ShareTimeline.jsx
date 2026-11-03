@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CAT_COLOR, CAT_EMOJI } from '../utils'
+import { CAT_COLOR } from '../utils'
+import { exportCover } from '../coverPolicy'
+import { drawVylloPoster } from '../utils/vylloPoster'
 
 // Carrega uma imagem com CORS (se falhar devolve null → desenha-se um placeholder)
 function loadImg(src) {
@@ -219,7 +221,7 @@ async function render(events, monthName, year, canvas) {
   }
 
   // ── Capas + etiquetas ──
-  const imgs = await Promise.all(events.map(e => loadImg(e.item.cover)))
+  const imgs = await Promise.all(events.map(e => loadImg(exportCover(e.item.cover))))
 
   events.forEach((e, i) => {
     const { cx, cy } = pos[i]
@@ -240,12 +242,7 @@ async function render(events, monthName, year, canvas) {
     if (imgs[i]) {
       drawCover(ctx, imgs[i], x, y, coverW, coverH, 12)
     } else {
-      ctx.save()
-      ctx.beginPath(); ctx.roundRect(x, y, coverW, coverH, 12); ctx.clip()
-      ctx.fillStyle = '#FFFFFF14'; ctx.fillRect(x, y, coverW, coverH)
-      ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; ctx.font = '48px sans-serif'
-      ctx.fillText(CAT_EMOJI[e.item.category] || '🎬', cx, cy + 16)
-      ctx.restore()
+      drawVylloPoster(ctx, { x, y, w: coverW, h: coverH, r: 12, category: e.item.category, title: e.item.title })
     }
 
     // etiqueta (tipo + data + título)

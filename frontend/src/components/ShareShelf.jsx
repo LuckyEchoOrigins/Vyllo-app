@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CAT_COLOR } from '../utils'
+import { exportCover } from '../coverPolicy'
+import { drawVylloPoster } from '../utils/vylloPoster'
 import { useLang } from '../i18n'
 
 const ORDER = ['book', 'game', 'film']
@@ -345,7 +347,7 @@ async function render(shelf, year, canvas, subtitle = null, labels = {}, catName
   // ── Carregar capas (todas as visíveis) ──
   const flat = shownByCat.flatMap(s => s.covers)
   const imgMap = new Map()
-  await Promise.all(flat.map(async it => imgMap.set(it.id, await loadImg(it.cover))))
+  await Promise.all(flat.map(async it => imgMap.set(it.id, await loadImg(exportCover(it.cover)))))
 
   // ── Desenhar prateleiras (centrado verticalmente no espaço disponível) ──
   const usedH = totalHeight(rowsArr, m)
@@ -432,18 +434,7 @@ async function render(shelf, year, canvas, subtitle = null, labels = {}, catName
         ctx.restore()
 
         if (img) drawCover(ctx, img, x, cy, m.cw, m.coverH, radius)
-        else {
-          ctx.save(); ctx.beginPath(); ctx.roundRect(x, cy, m.cw, m.coverH, radius); ctx.clip()
-          const cg = ctx.createLinearGradient(x, cy, x, cy + m.coverH)
-          cg.addColorStop(0, color); cg.addColorStop(1, '#15151F')
-          ctx.fillStyle = cg; ctx.fillRect(x, cy, m.cw, m.coverH)
-          ctx.fillStyle = '#fff'; ctx.textAlign = 'center'
-          ctx.font = `700 ${Math.max(13, Math.round(m.cw * 0.13))}px Nunito, sans-serif`
-          let tt = it.title || ''
-          while (ctx.measureText(tt).width > m.cw - 18 && tt.length > 1) tt = tt.slice(0, -1)
-          ctx.fillText(tt, x + m.cw / 2, cy + m.coverH / 2 + 8)
-          ctx.restore()
-        }
+        else drawVylloPoster(ctx, { x, y: cy, w: m.cw, h: m.coverH, r: radius, category: it.category, title: it.title })
 
         ctx.save(); ctx.beginPath(); ctx.roundRect(x, cy, m.cw, m.coverH, radius); ctx.clip()
         const tg = ctx.createLinearGradient(0, cy, 0, cy + m.coverH * 0.5)

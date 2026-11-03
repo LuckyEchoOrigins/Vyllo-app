@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CAT_COLOR, CAT_EMOJI } from '../utils'
+import { CAT_COLOR } from '../utils'
+import { exportCover } from '../coverPolicy'
+import { drawVylloPoster } from '../utils/vylloPoster'
 
 function loadImg(src) {
   if (!src) return Promise.resolve(null)
@@ -20,7 +22,7 @@ async function render(item, canvas, brand = ['#F7901E', '#E0459E', '#7C3AED']) {
   canvas.width = W; canvas.height = H
   const ctx = canvas.getContext('2d')
 
-  const cover = await loadImg(item.cover)
+  const cover = await loadImg(exportCover(item.cover))
   const color = CAT_COLOR[item.category] || '#7C3AED'
 
   // ── Fundo ────────────────────────────────────────────────────────────────
@@ -98,17 +100,17 @@ async function render(item, canvas, brand = ['#F7901E', '#E0459E', '#7C3AED']) {
     ctx.drawImage(cover, sx, sy, sw, sh, CX, CY, CW, CH)
     ctx.restore()
   } else {
-    // Placeholder com emoji da categoria
+    // O cartaz da Vyllo, com a mesma sombra de uma capa.
     ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.7)'
+    ctx.shadowBlur  = 50
+    ctx.shadowOffsetY = 20
     ctx.beginPath()
     ctx.roundRect(CX, CY, CW, CH, 16)
-    ctx.fillStyle = color + '33'
+    ctx.fillStyle = '#000'
     ctx.fill()
-    ctx.font = '80px serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(CAT_EMOJI[item.category] || '📽', CX + CW / 2, CY + CH / 2)
     ctx.restore()
+    drawVylloPoster(ctx, { x: CX, y: CY, w: CW, h: CH, r: 16, category: item.category, title: item.title })
   }
 
   // ── Estrelas ──────────────────────────────────────────────────────────────

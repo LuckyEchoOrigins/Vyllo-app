@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { CAT_COLOR, isPremium } from '../utils'
 import { optimizeImageUrl } from '../utils/cloudinary'
+import { coverCdn, displayCover } from '../coverPolicy'
 import CategoryIcon from './CategoryIcon'
 
 // CDNs alternativos da Steam (se um falhar/for bloqueado, tenta o seguinte)
@@ -22,9 +23,12 @@ function steamFallback(url, attempt) {
 }
 
 export default function CoverImage({ src, category, size = 56, radius = 10, fill = false, title, isMovie = false }) {
-  const isManual = typeof src === 'string' && src.startsWith('data:')
-  const baseSrc = (isMovie && !isPremium() && !isManual) ? null : src
-  const effectiveSrc = baseSrc ? optimizeImageUrl(baseSrc) : null
+  // Sem capas no site (coverPolicy), fica o cartaz da Vyllo, mesmo para as
+  // fotos escolhidas pelo utilizador. O URL guardado nao muda.
+  const shown = displayCover(src)
+  const isManual = typeof shown === 'string' && shown.startsWith('data:')
+  const baseSrc = (isMovie && !isPremium() && !isManual) ? null : shown
+  const effectiveSrc = baseSrc ? (coverCdn ? optimizeImageUrl(baseSrc) : baseSrc) : null
   const [current, setCurrent] = useState(effectiveSrc)
   const [err, setErr] = useState(false)
   const [visible, setVisible] = useState(false)

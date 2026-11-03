@@ -3,6 +3,7 @@ import ShareItem from './ShareItem'
 import { updateItem, deleteItem, fetchNextEpisode, steamSearch, steamPlaytime, translateSynopsis, generateSynopsis } from '../api'
 import { CAT_COLOR, CAT_LIGHT, CAT_LABEL, STATUS_LABEL, formatRuntime, formatMinutes, BOOK_TYPE_INFO, parseEpisodesPerSeason, getListsForItem, isPremium, openPremium } from '../utils'
 import { useLang } from '../i18n'
+import { displayCover } from '../coverPolicy'
 import { haptic } from '../feedback'
 import AddToListSheet from './AddToListSheet'
 import CoverImage from './CoverImage'
@@ -345,7 +346,7 @@ export default function ItemDetail({ item, onClose, onUpdate, onDelete, user }) 
     return null
   }
   const pct = progressPct()
-  const hasBlurBg = item.cover && !coverErr
+  const hasBlurBg = displayCover(item.cover) && !coverErr
 
   // Filme sem progresso (não é série) → não tem estado "Em progresso" nem secção de progresso
   const isMovie = item.category === 'film' && !item.is_series

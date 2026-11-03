@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { CAT_EMOJI } from '../utils'
 import { useLang } from '../i18n'
+import { displayCover, exportCover } from '../coverPolicy'
+import { drawVylloPoster } from '../utils/vylloPoster'
 
 function getMonths(lang) {
   const locale = lang === 'pt' ? 'pt-PT' : lang === 'es' ? 'es-ES' : lang === 'fr' ? 'fr-FR' : lang === 'de' ? 'de-DE' : 'en-GB'
@@ -164,11 +166,12 @@ async function renderSlideImage(slide, year) {
 
   if (slide.type === 'top5') {
     ctx.fillStyle = 'white'; ctx.font = '900 72px Nunito, sans-serif'; ctx.fillText('⭐ ' + slide.title, W / 2, 210)
-    const imgs = await Promise.all(slide.items.map(it => loadImg(it.cover)))
+    const imgs = await Promise.all(slide.items.map(it => loadImg(exportCover(it.cover))))
     slide.items.forEach((it, i) => {
       const y = 320 + i * 250
       ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.roundRect(80, y, W - 160, 210, 24); ctx.fill()
       if (imgs[i]) roundedImg(ctx, imgs[i], 110, y + 25, 110, 160, 12)
+      else drawVylloPoster(ctx, { x: 110, y: y + 25, w: 110, h: 160, r: 12, category: it.category, title: it.title })
       ctx.textAlign = 'left'; ctx.fillStyle = '#FFD75E'; ctx.font = '900 56px Nunito'; ctx.fillText(String(i + 1), 250, y + 95)
       ctx.fillStyle = 'white'; ctx.font = '800 40px Nunito'
       let t = it.title || ''; while (ctx.measureText(t).width > W - 480 && t.length > 1) t = t.slice(0, -1); if (t !== (it.title || '')) t += '…'
@@ -179,10 +182,10 @@ async function renderSlideImage(slide, year) {
   } else if (slide.type === 'item') {
     ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.font = '800 50px Nunito'
     const ln = wrapText(ctx, slide.label, W / 2, 280, W - 200, 64, 2)
-    const img = await loadImg(slide.item.cover)
+    const img = await loadImg(exportCover(slide.item.cover))
     const cw = 440, ch = 660, cx = (W - cw) / 2, cy = 280 + ln * 64 + 30
     if (img) roundedImg(ctx, img, cx, cy, cw, ch, 28)
-    else { ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 28); ctx.fill() }
+    else drawVylloPoster(ctx, { x: cx, y: cy, w: cw, h: ch, r: 28, category: slide.item.category, title: slide.item.title })
     ctx.fillStyle = 'white'; ctx.font = '900 56px Nunito'
     wrapText(ctx, slide.item.title, W / 2, cy + ch + 80, W - 160, 64, 2)
     if (slide.item.rating > 0) { ctx.fillStyle = '#FFD75E'; ctx.font = '54px Nunito'; ctx.fillText('★'.repeat(slide.item.rating), W / 2, cy + ch + 170) }
@@ -226,7 +229,7 @@ function SlideView({ slide }) {
           {slide.items.map((it, i) => (
             <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(255,255,255,0.13)', borderRadius: 14, padding: 10, animation: `wrappedIn 0.5s cubic-bezier(.22,1,.36,1) ${0.15 + i * 0.12}s both` }}>
               <div style={{ width: 42, height: 60, borderRadius: 8, overflow: 'hidden', background: 'rgba(255,255,255,0.2)', flexShrink: 0 }}>
-                {it.cover && <img src={it.cover} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                {displayCover(it.cover) && <img src={displayCover(it.cover)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
               </div>
               <span style={{ fontSize: 22, fontWeight: 900, color: '#FFD75E', width: 22 }}>{i + 1}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -245,8 +248,8 @@ function SlideView({ slide }) {
         <p style={{ fontSize: 17, fontWeight: 800, color: 'rgba(255,255,255,0.95)', marginBottom: 16, animation: 'wrappedIn 0.5s ease 0.1s both' }}>{slide.label}</p>
         <div style={{ width: 150, margin: '0 auto', animation: 'wrappedPop 0.6s cubic-bezier(.34,1.56,.64,1) both' }}>
           <div style={{ width: '100%', aspectRatio: '2/3', borderRadius: 14, overflow: 'hidden', boxShadow: '0 0 40px rgba(255,255,255,0.35), 0 16px 36px rgba(0,0,0,0.4)', background: 'rgba(255,255,255,0.15)' }}>
-            {slide.item.cover
-              ? <img src={slide.item.cover} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            {displayCover(slide.item.cover)
+              ? <img src={displayCover(slide.item.cover)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 44 }}>{CAT_EMOJI[slide.item.category]}</div>}
           </div>
         </div>

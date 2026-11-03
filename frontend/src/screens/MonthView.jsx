@@ -9,6 +9,7 @@ import CategoryIcon from '../components/CategoryIcon'
 import StatusIcon from '../components/StatusIcon'
 import Icon from '../components/Icon'
 import { useLang } from '../i18n'
+import { displayCover } from '../coverPolicy'
 
 const pad2 = (n) => String(n).padStart(2, '0')
 
@@ -578,8 +579,8 @@ function WaveTimeline({ events, onItemClick }) {
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   transition: 'transform 0.15s ease, box-shadow 0.15s ease',
                 }}>
-                {e.item.cover
-                  ? <img src={e.item.cover} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                {displayCover(e.item.cover)
+                  ? <img src={displayCover(e.item.cover)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                   : <span style={{ color: CAT_COLOR[e.item.category], display: 'inline-flex' }}><CategoryIcon cat={e.item.category} size={26} /></span>
                 }
               </button>
