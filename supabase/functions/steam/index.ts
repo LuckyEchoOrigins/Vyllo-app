@@ -1,3 +1,5 @@
+import { steamHours } from '../_shared/steam_hours.ts'
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -238,13 +240,13 @@ Deno.serve(async (req) => {
         games: ((d.response.games as Owned[] | undefined) ?? []).map((g) => ({
           appid: g.appid,
           name: g.name ?? '',
-          hours: parseFloat(((g.playtime_forever || 0) / 60).toFixed(1)),
+          hours: steamHours(g.playtime_forever),
           // Minutos exatos: com as horas arredondadas, um jogo aberto 2
           // minutos contaria como nunca jogado no backlog da app.
           minutes: g.playtime_forever || 0,
           // Jogado nas ultimas 2 semanas (para a app perguntar por jogos que
           // estas a jogar e ainda nao estao na colecao).
-          recent: parseFloat(((g.playtime_2weeks || 0) / 60).toFixed(1)),
+          recent: steamHours(g.playtime_2weeks),
         })),
       })
     }
@@ -293,7 +295,7 @@ Deno.serve(async (req) => {
       // Jogo fora desta conta (ex.: emprestado pela Partilha Familiar).
       if (!game) return json({ hours: 0, owned: false })
       return json({
-        hours: parseFloat(((game.playtime_forever || 0) / 60).toFixed(1)),
+        hours: steamHours(game.playtime_forever),
         owned: true,
         appid: game.appid,
       })

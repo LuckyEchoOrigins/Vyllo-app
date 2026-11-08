@@ -11,6 +11,8 @@
 // ser usada para gastar a quota da Steam, cada utilizador so e sincronizado
 // de 50 em 50 minutos, e no maximo MAX_USERS por chamada.
 
+import { isRoundingOf, steamHours } from '../_shared/steam_hours.ts'
+
 const URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const STEAM_KEY = Deno.env.get('STEAM_API_KEY') ?? ''
@@ -84,11 +86,22 @@ async function syncUser(profile: Profile, now: number): Promise<number> {
     if (game.game_platform != null && game.game_platform !== 'steam') continue
     const appId = Math.round(Number(game.steam_app_id))
     if (!minutes.has(appId)) continue // Fora desta conta: horas manuais.
-    const hours = Math.round((minutes.get(appId)! / 60) * 10) / 10
+    const steamMinutes = minutes.get(appId)!
+    const hours = steamHours(steamMinutes)
     const before = Number(game.hours_played ?? 0)
     if (Math.abs(hours - before) < 0.05) continue
     // Um 0 da Steam nunca apaga horas ja registadas.
     if (hours <= 0 && before > 0) continue
+    // Os mesmos minutos, so o arredondamento difere (ver steam_hours.ts): acerta
+    // o valor sem o registar como jogado nem mexer na data de atualizacao.
+    if (isRoundingOf(before, steamMinutes)) {
+      const fixed = await db(`items?id=eq.${game.id}&user_id=eq.${profile.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ hours_played: hours }),
+      })
+      if (fixed.ok) changed++
+      continue
+    }
 
     const patch: Record<string, unknown> = { hours_played: hours, updated_at: new Date(now).toISOString() }
     const started = game.status === 'wishlist' && hours > 0
