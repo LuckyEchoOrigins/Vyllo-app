@@ -1,37 +1,34 @@
 -- Historico individual: interruptor remoto (POR APLICAR em producao; testado
--- so no staging). Depende de 20261105000000_episode_history.sql. Antes de
--- aplicar, confirmar que item_update, episode_mark, episode_unmark,
--- history_move_day e os triggers de producao sao iguais aos de 20261105
--- (este ficheiro substitui-os com esse corpo).
+-- so no staging). Depende de 20261105000000_episode_history.sql. Substitui
+-- _episode_claim, item_update, history_move_day e os dois triggers do
+-- activity_log com o corpo de 20261105 mais as verificacoes (comparados com
+-- producao por docs/episode_history_prod_compare.mjs antes de aplicar).
 --
--- O estado de cada conta fica no servidor e sobrevive a reinstalacoes,
--- dispositivos e reinicios:
--- - never (sem linha): o modelo antigo, agregado. Nao se infere por nao ter
---   episodios: e nao ter sido autorizada. As funcoes de escrita individual
---   recusam-na (PT403), e item_update com p_episodes fica agregado;
--- - active: historico individual;
--- - suspended: ja foi ativada; le o que tem, nao marca, nao envia a fila e
---   nunca volta ao registo agregado (PT503).
+-- Estado por conta, no servidor (sobrevive a reinstalacoes e dispositivos):
+-- - never (sem linha): modelo antigo, agregado. As acoes com lote sao recusadas
+--   (PT403) e item_update com p_episodes fica agregado;
+-- - active: so pela fila (acoes com lote);
+-- - suspended: le o que tem; nada de novo entra.
 -- Transicoes: never -> active (insert), active <-> suspended (update). Nao ha
 -- volta a never: a linha nao se apaga (so com a conta).
 --
--- Interruptores globais (episode_history_switches), que so afetam contas com
--- linha:
--- - writes_enabled = false: nenhuma acao nova, nem de quem tem configuracao
---   guardada e esteve sem rede; os reenvios de acoes anteriores ao bloqueio
---   (p_at < writes_blocked_at) continuam;
--- - replays_enabled = false: incidente de integridade, nada entra, nem
---   reenvios; as acoes ficam nos telemoveis.
+-- Caminho antigo (item_update sem lote, 1.0.51): uma conta active ou suspended
+-- nunca escreve por ele. Mudar a posicao ou marcar da PT426 (HTTP 426), bem como
+-- um insert agregado direto no activity_log e um update direto da posicao em
+-- items. O resto do item continua. A 1.0.51 mostra erro online e, numa alteracao
+-- guardada offline, deita-a fora (_flush). Por isso so se ativam contas cujos
+-- dispositivos estao todos numa build nova. Contas never: nada muda.
 --
--- A hora vem do cliente (p_at): um relogio adiantado so atrasa um reenvio; um
--- atrasado deixa passar uma acao de uma conta autorizada, com dados validos.
--- Num incidente de integridade usa-se replays_enabled, que nao depende dela.
---
--- Clientes publicados (sem lote): contas never nao recebem nenhum erro novo,
--- e passam a escrever so agregado. Uma conta com linha e bloqueada recebe 503
--- ao mudar a posicao: a build publicada mostra erro online e, numa alteracao
--- guardada offline, deita-a fora (_flush). Por isso so se autorizam contas com
--- uma build que conheca o interruptor.
+-- Dois interruptores globais, que so afetam quem tem linha, salvo o incidente:
+-- - rollout_paused: pausa operacional. Nenhuma acao nova ou reenvio ainda nao
+--   aceite (PT503); a fila espera. Correcoes ao que ja existe (desfazer, apagar,
+--   mudar o dia) continuam. Nao ha duvida sobre os dados;
+-- - integrity_incident: duvida sobre os dados. Alem da pausa, nada muda
+--   registos individuais de nenhuma conta, e a app nem tenta enviar a fila.
+-- Em ambos, e numa conta suspensa, so se devolve o resultado guardado de um
+-- lote ja aceite (idempotente, nao escreve): a aceitacao esta provada na tabela
+-- episode_actions, nao na hora do telemovel. A hora enviada pelo cliente nunca
+-- decide nada.
 --
 -- Reverter: ver o fim do ficheiro; so sem contas autorizadas.
 
@@ -49,12 +46,11 @@ create table public.episode_history_accounts (
 );
 
 create table public.episode_history_switches (
-  id                boolean primary key default true check (id),
-  writes_enabled    boolean not null default true,
-  writes_blocked_at timestamptz,
-  replays_enabled   boolean not null default true,
-  reason            text,
-  updated_at        timestamptz not null default now()
+  id                 boolean primary key default true check (id),
+  rollout_paused     boolean not null default false,
+  integrity_incident boolean not null default false,
+  reason             text,
+  updated_at         timestamptz not null default now()
 );
 insert into public.episode_history_switches default values;
 
@@ -93,24 +89,6 @@ create trigger episode_history_accounts_guard
   before update or delete on public.episode_history_accounts
   for each row execute function public.episode_history_accounts_guard();
 
--- A hora do bloqueio: a fronteira entre um reenvio e uma acao nova.
-create function public.episode_history_switches_stamp()
-returns trigger
-language plpgsql
-set search_path = public, pg_temp
-as $$
-begin
-  new.updated_at := now();
-  new.writes_blocked_at := case
-    when new.writes_enabled then null
-    when old.writes_enabled then now()
-    else old.writes_blocked_at end;
-  return new;
-end $$;
-create trigger episode_history_switches_stamp
-  before update on public.episode_history_switches
-  for each row execute function public.episode_history_switches_stamp();
-
 -- 2. O estado e a configuracao da conta -----------------------------------------
 
 create function public._episode_state(p_uid uuid)
@@ -123,20 +101,6 @@ as $$
   select coalesce((select state from public.episode_history_accounts where user_id = p_uid), 'never');
 $$;
 
--- Uma conta com linha sem poder escrever agora.
-create function public._episode_blocked(p_uid uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public, pg_temp
-as $$
-  select public._episode_state(p_uid) <> 'never'
-     and (public._episode_state(p_uid) = 'suspended'
-          or not s.writes_enabled or not s.replays_enabled)
-    from public.episode_history_switches s where s.id;
-$$;
-
 -- Mudar registos individuais que ja existem (desfazer, apagar, mudar o dia).
 create function public._episode_mutation_blocked(p_uid uuid)
 returns boolean
@@ -145,20 +109,19 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select public._episode_state(p_uid) = 'suspended'
-      or not s.writes_enabled or not s.replays_enabled
+  select public._episode_state(p_uid) = 'suspended' or s.integrity_incident
     from public.episode_history_switches s where s.id;
 $$;
 
--- Para o trigger do activity_log (corre como o cliente): so a propria conta.
-create function public._episode_client_blocked()
-returns boolean
+-- Para os triggers que correm como o cliente: so a propria conta.
+create function public._episode_client_state()
+returns text
 language sql
 stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select public._episode_blocked(auth.uid());
+  select public._episode_state(auth.uid());
 $$;
 
 create function public.episode_history_config()
@@ -171,18 +134,18 @@ as $$
   select jsonb_build_object(
     'v', 2,
     'state', public._episode_state(auth.uid()),
-    'writes', public._episode_state(auth.uid()) = 'active' and s.writes_enabled and s.replays_enabled,
-    'replays', public._episode_state(auth.uid()) = 'active' and s.replays_enabled)
+    'writes', public._episode_state(auth.uid()) = 'active'
+              and not s.rollout_paused and not s.integrity_incident,
+    'replays', public._episode_state(auth.uid()) = 'active' and not s.integrity_incident)
     from public.episode_history_switches s
    where s.id;
 $$;
 
 -- 3. A autorizacao no servidor: todas as acoes com lote passam aqui -------------
+-- A mesma assinatura de 20261105000000 (episode_mark e episode_unmark nao mudam).
 
-drop function public._episode_claim(uuid, uuid, bigint, text, text);
-
-create function public._episode_claim(
-  p_batch_id uuid, p_uid uuid, p_item_id bigint, p_kind text, p_hash text, p_at timestamptz)
+create or replace function public._episode_claim(
+  p_batch_id uuid, p_uid uuid, p_item_id bigint, p_kind text, p_hash text)
 returns jsonb
 language plpgsql
 security definer
@@ -196,16 +159,22 @@ begin
   if p_batch_id is null then
     raise exception 'batch_required' using errcode = '22023';
   end if;
+  -- Um lote ja aceite: o resultado guardado, com qualquer interruptor (nao
+  -- escreve; a aceitacao esta provada aqui). Outro conteudo: conflito.
+  select * into v from public.episode_actions where batch_id = p_batch_id;
+  if found then
+    if v.user_id is distinct from p_uid or v.item_id is distinct from p_item_id
+       or v.kind <> p_kind or v.request_hash <> p_hash or v.result is null then
+      raise exception 'batch_conflict' using errcode = 'PT409';
+    end if;
+    return v.result || jsonb_build_object('replayed', true);
+  end if;
   v_state := public._episode_state(p_uid);
   if v_state = 'never' then
     raise exception 'episode_history_not_authorized' using errcode = 'PT403';
   end if;
   select * into s from public.episode_history_switches where id;
-  if v_state = 'suspended' or not s.replays_enabled then
-    raise exception 'episode_history_paused' using errcode = 'PT503';
-  end if;
-  -- Bloqueio: so as acoes de antes dele (o que ficou por enviar).
-  if not s.writes_enabled and (p_at is null or p_at >= s.writes_blocked_at) then
+  if v_state = 'suspended' or s.rollout_paused or s.integrity_incident then
     raise exception 'episode_history_paused' using errcode = 'PT503';
   end if;
   perform set_config('vyllo.episode_claim', p_batch_id::text, true);
@@ -215,6 +184,7 @@ begin
   if found then
     return null;
   end if;
+  -- Dois pedidos ao mesmo tempo com o mesmo lote.
   select * into v from public.episode_actions where batch_id = p_batch_id;
   if v.user_id is distinct from p_uid or v.item_id is distinct from p_item_id
      or v.kind <> p_kind or v.request_hash <> p_hash or v.result is null then
@@ -222,153 +192,28 @@ begin
   end if;
   return v.result || jsonb_build_object('replayed', true);
 end $$;
--- 4. As funcoes de escrita (corpos de 20261105000000; so mudam as verificacoes) ---
 
-create or replace function public.episode_mark(
-  p_item_id  bigint,
-  p_batch_id uuid,
-  p_episodes jsonb,
-  p_watched  jsonb default null,
-  p_rewatch  boolean default false,
-  p_source   text default 'app',
-  p_fields   jsonb default '{}',
-  p_at       timestamptz default null)
-returns jsonb
+-- A posicao nao muda por fora de item_update numa conta ativada (a RLS deixa o
+-- cliente atualizar items). As funcoes correm como o dono: nao passam aqui.
+create function public.items_episode_position_guard()
+returns trigger
 language plpgsql
-security definer
 set search_path = public, pg_temp
 as $$
-declare
-  v_uid    uuid := auth.uid();
-  v_item   public.items;
-  v_list   jsonb;
-  v_hash   text;
-  v_stored jsonb;
-  v_when   record;
-  v_at     timestamptz := coalesce(p_at, now());
-  v_res    jsonb;
-  v_before jsonb;
 begin
-  if v_uid is null then
-    raise exception 'not_authenticated';
+  if current_user in ('authenticated', 'anon')
+     and public._episode_client_state() <> 'never' then
+    raise exception 'episode_history_requires_update' using errcode = 'PT426';
   end if;
-  if p_source not in ('app', 'widget', 'web') then
-    raise exception 'source_invalid' using errcode = '22023';
-  end if;
-  v_list := public._episode_list(p_episodes);
-  select * into v_when from public._episode_when(
-    p_watched, case when jsonb_array_length(v_list) = 1 then 'marked_at' else 'unknown' end, v_at);
-  v_hash := md5(jsonb_build_object(
-    'fn', 'episode_mark', 'item', p_item_id, 'episodes', v_list,
-    'watched', coalesce(p_watched, '{}'), 'at', p_at,
-    'rewatch', coalesce(p_rewatch, false), 'source', p_source,
-    'fields', coalesce(p_fields, '{}'))::text);
-
-  select * into v_item from public.items
-   where id = p_item_id and user_id = v_uid
-   for update;
-  if not found then
-    raise exception 'item_not_found' using errcode = 'P0002';
-  end if;
-  if v_item.category <> 'film' or not coalesce(v_item.is_series, false) then
-    raise exception 'not_a_series' using errcode = '22023';
-  end if;
-  v_stored := public._episode_claim(p_batch_id, v_uid, p_item_id, 'mark', v_hash, p_at);
-  if v_stored is not null then
-    return v_stored;
-  end if;
-
-  v_before := jsonb_build_object('s', v_item.current_season, 'e', v_item.current_episode);
-  v_res := public._episode_insert(v_item, p_batch_id, v_list, coalesce(p_rewatch, false),
-                                  p_source, v_when.w_basis, v_when.w_at, v_when.w_on, v_at);
-  if coalesce(p_fields, '{}') <> '{}' then
-    perform public.item_update(p_item_id, p_fields, 0, null, null, v_at, 0);
-  end if;
-  select * into v_item from public.items where id = p_item_id;
-  v_res := v_res || jsonb_build_object('batch', p_batch_id, 'item', to_jsonb(v_item));
-  update public.episode_actions
-     set result = v_res, position_before = v_before,
-         position_after = jsonb_build_object('s', v_item.current_season, 'e', v_item.current_episode)
-   where batch_id = p_batch_id;
-  return v_res;
+  return new;
 end $$;
-
-drop function public.episode_unmark(bigint, uuid, jsonb, boolean, text);
-
-create or replace function public.episode_unmark(
-  p_item_id  bigint,
-  p_batch_id uuid,
-  p_episodes jsonb,
-  p_rewatch  boolean default false,
-  p_reason   text default 'correction',
-  p_at       timestamptz default null)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  v_uid     uuid := auth.uid();
-  v_item    public.items;
-  v_list    jsonb;
-  v_hash    text;
-  v_stored  jsonb;
-  v_x       jsonb;
-  v_id      bigint;
-  v_batch   uuid;
-  v_batches uuid[] := '{}';
-  v_removed int := 0;
-  v_missing int := 0;
-  v_res     jsonb;
-begin
-  if v_uid is null then
-    raise exception 'not_authenticated';
-  end if;
-  if p_reason not in ('correction', 'duplicate') then
-    raise exception 'reason_invalid' using errcode = '22023';
-  end if;
-  v_list := public._episode_list(p_episodes, 0);
-  v_hash := md5(jsonb_build_object('fn', 'episode_unmark', 'item', p_item_id,
-    'episodes', v_list, 'rewatch', coalesce(p_rewatch, false), 'reason', p_reason)::text);
-  select * into v_item from public.items
-   where id = p_item_id and user_id = v_uid
-   for update;
-  if not found then
-    raise exception 'item_not_found' using errcode = 'P0002';
-  end if;
-  v_stored := public._episode_claim(p_batch_id, v_uid, p_item_id, 'unmark', v_hash, p_at);
-  if v_stored is not null then
-    return v_stored;
-  end if;
-
-  for v_x in select * from jsonb_array_elements(v_list) loop
-    select id, batch_id into v_id, v_batch
-      from public.episode_watches
-     where item_id = p_item_id and season = (v_x ->> 's')::int and episode = (v_x ->> 'e')::int
-       and state = 'active' and rewatch = coalesce(p_rewatch, false)
-     order by recorded_at desc, id desc
-     limit 1;
-    if v_id is null then
-      v_missing := v_missing + 1;
-      continue;
-    end if;
-    update public.episode_watches
-       set state = 'removed', removed_at = now(), removed_reason = p_reason,
-           removed_by = p_batch_id
-     where id = v_id;
-    v_removed := v_removed + 1;
-    if not v_batch = any(v_batches) then
-      v_batches := v_batches || v_batch;
-    end if;
-    v_id := null;
-  end loop;
-  foreach v_batch in array v_batches loop
-    perform public._episode_batch_sync(v_batch);
-  end loop;
-  v_res := jsonb_build_object('removed', v_removed, 'not_marked', v_missing, 'batch', p_batch_id);
-  update public.episode_actions set result = v_res where batch_id = p_batch_id;
-  return v_res;
-end $$;
+create trigger items_episode_position_guard
+  before update of current_season, current_episode on public.items
+  for each row
+  when (old.current_season is distinct from new.current_season
+        or old.current_episode is distinct from new.current_episode)
+  execute function public.items_episode_position_guard();
+-- 4. As funcoes alteradas (corpos de 20261105000000; so mudam as verificacoes) --
 
 create or replace function public.item_update(
   p_item_id     bigint,
@@ -432,26 +277,24 @@ begin
       'fields', coalesce(p_fields, '{}'), 'hours_delta', p_hours_delta, 'hours_set', p_hours_set,
       'hours_note', p_hours_note, 'at', p_at, 'episodes', p_episodes, 'watched', p_watched)::text);
     v_stored := public._episode_claim(p_batch_id, v_uid, p_item_id,
-      case when coalesce(p_episodes, 0) > 0 then 'mark' else 'move' end, v_hash, p_at);
+      case when coalesce(p_episodes, 0) > 0 then 'mark' else 'move' end, v_hash);
     if v_stored is not null then
       return v_stored;
     end if;
   end if;
 
   p_fields := coalesce(p_fields, '{}');
-  -- Uma conta que ja teve o historico individual nunca volta ao registo
-  -- agregado: sem lote (build antiga, chamada direta) e com a escrita
-  -- bloqueada, uma mudanca de posicao ou uma marcacao e recusada. O resto do
-  -- item (nota, capa, horas) continua. Contas 'never' nao sao afetadas.
+  -- Uma conta active ou suspended nunca escreve pelo caminho antigo: sem lote
+  -- (1.0.51, chamada direta), uma mudanca de posicao ou uma marcacao e recusada.
+  -- O resto do item (nota, capa, horas) continua. Contas 'never' nao mudam.
   v_state := public._episode_state(v_uid);
   if p_batch_id is null and not v_nested and v_state <> 'never'
-     and public._episode_blocked(v_uid)
      and (coalesce(p_episodes, 0) > 0
           or (p_fields ? 'current_season'
               and (p_fields ->> 'current_season')::int is distinct from v_prev.current_season)
           or (p_fields ? 'current_episode'
               and (p_fields ->> 'current_episode')::int is distinct from v_prev.current_episode)) then
-    raise exception 'episode_history_paused' using errcode = 'PT503';
+    raise exception 'episode_history_requires_update' using errcode = 'PT426';
   end if;
   for v_key in select jsonb_object_keys(p_fields) loop
     if not v_key = any(v_allowed) then
@@ -678,10 +521,10 @@ begin
   if v_client and (new.watch_batch is not null or new.field = 'episodes_rewatch') then
     raise exception 'episode_history_protected' using errcode = '42501';
   end if;
-  -- Uma conta bloqueada nao volta ao registo agregado por um insert direto.
+  -- Uma conta ativada nao volta ao registo agregado por um insert direto.
   if v_client and new.watch_batch is null and new.field = 'episodes'
-     and public._episode_client_blocked() then
-    raise exception 'episode_history_paused' using errcode = 'PT503';
+     and public._episode_client_state() <> 'never' then
+    raise exception 'episode_history_requires_update' using errcode = 'PT426';
   end if;
   if new.watch_batch is null and new.field = 'episodes'
      and coalesce(new.delta, 0) > 0 and new.item_id is not null then
@@ -736,26 +579,22 @@ end $$;
 
 revoke all on function public.episode_history_config() from public, anon;
 grant execute on function public.episode_history_config() to authenticated;
-revoke all on function public._episode_client_blocked() from public, anon;
-grant execute on function public._episode_client_blocked() to authenticated;
+revoke all on function public._episode_client_state() from public, anon;
+grant execute on function public._episode_client_state() to authenticated;
 revoke all on function public._episode_state(uuid) from public, anon, authenticated;
-revoke all on function public._episode_blocked(uuid) from public, anon, authenticated;
 revoke all on function public._episode_mutation_blocked(uuid) from public, anon, authenticated;
-revoke all on function public._episode_claim(uuid, uuid, bigint, text, text, timestamptz) from public, anon, authenticated;
 revoke all on function public.episode_history_accounts_guard() from public, anon, authenticated;
-revoke all on function public.episode_history_switches_stamp() from public, anon, authenticated;
-revoke all on function public.episode_unmark(bigint, uuid, jsonb, boolean, text, timestamptz) from public, anon;
-grant execute on function public.episode_unmark(bigint, uuid, jsonb, boolean, text, timestamptz) to authenticated;
+revoke all on function public.items_episode_position_guard() from public, anon, authenticated;
 
 -- Operacao (service_role, SQL Editor):
 --   autorizar uma conta:   insert into public.episode_history_accounts (user_id, cohort) values ('...', 'internal');
 --   suspender uma conta:   update public.episode_history_accounts set state = 'suspended', reason = '...' where user_id = '...';
 --   voltar a autorizar:    update public.episode_history_accounts set state = 'active', reason = null where user_id = '...';
---   bloqueio de escritas:  update public.episode_history_switches set writes_enabled = false, reason = '...';
---   incidente (tudo):      update public.episode_history_switches set writes_enabled = false, replays_enabled = false, reason = '...';
---   retomar:               update public.episode_history_switches set writes_enabled = true, replays_enabled = true, reason = null;
+--   pausa de rollout:      update public.episode_history_switches set rollout_paused = true, reason = '...', updated_at = now();
+--   incidente:             update public.episode_history_switches set integrity_incident = true, reason = '...', updated_at = now();
+--   retomar:               update public.episode_history_switches set rollout_paused = false, integrity_incident = false, reason = null, updated_at = now();
 --
--- Reverter (so sem contas autorizadas: reverter apaga o estado 'suspended'):
--- voltar a correr de 20261105000000 _episode_claim, episode_mark,
--- episode_unmark (drop da assinatura com p_at), item_update, history_move_day
--- e os dois triggers; depois drop das funcoes novas e das duas tabelas.
+-- Reverter (so sem contas autorizadas: reverter apaga o estado): voltar a correr
+-- de 20261105000000 _episode_claim, item_update, history_move_day e os dois
+-- triggers do activity_log; drop do trigger items_episode_position_guard; drop
+-- das funcoes novas e das duas tabelas.
