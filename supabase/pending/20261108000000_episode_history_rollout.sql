@@ -21,7 +21,7 @@
 --
 -- Dois interruptores globais, que so afetam quem tem linha, salvo o incidente:
 -- - rollout_paused: pausa operacional. Nenhuma acao nova ou reenvio ainda nao
---   aceite (PT503); a fila espera. Correcoes ao que ja existe (desfazer, apagar,
+--   aceite (PT423); a fila espera. Correcoes ao que ja existe (desfazer, apagar,
 --   mudar o dia) continuam. Nao ha duvida sobre os dados;
 -- - integrity_incident: duvida sobre os dados. Alem da pausa, nada muda
 --   registos individuais de nenhuma conta, e a app nem tenta enviar a fila.
@@ -30,7 +30,11 @@
 -- episode_actions, nao na hora do telemovel. A hora enviada pelo cliente nunca
 -- decide nada.
 --
--- Reverter: ver o fim do ficheiro; so sem contas autorizadas.
+-- PT423 e nao 503: o gateway do Supabase repete 502/503/504 (6 tentativas,
+-- x-envoy-attempt-count), e uma recusa propositada nao deve correr 6 vezes.
+--
+-- Reverter: 20261108000000_episode_history_rollout_rollback.sql, so sem contas
+-- autorizadas.
 
 -- 1. Tabelas ------------------------------------------------------------------
 
@@ -167,6 +171,8 @@ begin
        or v.kind <> p_kind or v.request_hash <> p_hash or v.result is null then
       raise exception 'batch_conflict' using errcode = 'PT409';
     end if;
+    -- So o tipo: L3 conta os reenvios em postgres_logs, sem identificadores.
+    raise log 'episode_history_replay kind=%', p_kind;
     return v.result || jsonb_build_object('replayed', true);
   end if;
   v_state := public._episode_state(p_uid);
@@ -175,7 +181,7 @@ begin
   end if;
   select * into s from public.episode_history_switches where id;
   if v_state = 'suspended' or s.rollout_paused or s.integrity_incident then
-    raise exception 'episode_history_paused' using errcode = 'PT503';
+    raise exception 'episode_history_paused' using errcode = 'PT423';
   end if;
   perform set_config('vyllo.episode_claim', p_batch_id::text, true);
   insert into public.episode_actions (batch_id, user_id, item_id, kind, request_hash)
@@ -462,7 +468,7 @@ begin
   if public._episode_mutation_blocked(auth.uid()) and exists (
        select 1 from public.activity_log
         where id = any(p_log_ids) and user_id = auth.uid() and watch_batch is not null) then
-    raise exception 'episode_history_paused' using errcode = 'PT503';
+    raise exception 'episode_history_paused' using errcode = 'PT423';
   end if;
 
   update public.episode_watches w
@@ -565,7 +571,7 @@ begin
   if old.watch_batch is not null then
     -- auth.uid() null: operacao do servidor (ex.: apagar a conta).
     if auth.uid() is not null and public._episode_mutation_blocked(auth.uid()) then
-      raise exception 'episode_history_paused' using errcode = 'PT503';
+      raise exception 'episode_history_paused' using errcode = 'PT423';
     end if;
     update public.episode_watches
        set state = 'removed', removed_at = now(), removed_reason = 'deleted'
@@ -593,8 +599,3 @@ revoke all on function public.items_episode_position_guard() from public, anon, 
 --   pausa de rollout:      update public.episode_history_switches set rollout_paused = true, reason = '...', updated_at = now();
 --   incidente:             update public.episode_history_switches set integrity_incident = true, reason = '...', updated_at = now();
 --   retomar:               update public.episode_history_switches set rollout_paused = false, integrity_incident = false, reason = null, updated_at = now();
---
--- Reverter (so sem contas autorizadas: reverter apaga o estado): voltar a correr
--- de 20261105000000 _episode_claim, item_update, history_move_day e os dois
--- triggers do activity_log; drop do trigger items_episode_position_guard; drop
--- das funcoes novas e das duas tabelas.
