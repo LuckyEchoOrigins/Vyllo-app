@@ -207,7 +207,11 @@ ok(otherId.status === 403 && otherId.json?.error === 'steamid_not_owned', 'steam
 const ownId = await http('/functions/v1/steam', { method: 'POST', token: A.token, body: { action: 'library', steamid: SA } })
 ok(ownId.json?.error !== 'steamid_not_owned' && ownId.status !== 429, 'steam antiga: o proprio SteamID (perfil) passa', `${ownId.status} ${ownId.text.slice(0, 80)}`)
 const noSteam = await http('/functions/v1/steam', { method: 'POST', token: C.token, body: { action: 'playtime', appid: 504230, steamid: SA } })
-ok(noSteam.status === 403, 'steam antiga: conta sem SteamID nao le o de A', `${noSteam.status}`)
+// Fase 2B: uma conta sem SteamID nenhum no servidor passa como antes (a app
+// publicada guarda-o no telemovel e pode pedir antes de o enviar com "link").
+// Nao e fronteira de seguranca ("link" aceita qualquer SteamID); a das
+// conquistas pessoais e steam_links. Com o limite por conta.
+ok(noSteam.status !== 403, 'steam antiga: conta sem SteamID passa como na app publicada (com limite)', `${noSteam.status}`)
 sql(`update public.steam_rate_limits set hour_calls = 20 where user_id = '${C.id}'`)
 sql(`insert into public.steam_rate_limits (user_id, bucket, hour_calls, day_calls) values ('${C.id}', 'legacy_profile', 20, 20)
      on conflict (user_id, bucket) do update set hour_calls = 20, hour_start = now()`)

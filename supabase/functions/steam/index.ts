@@ -180,7 +180,15 @@ Deno.serve(async (req) => {
     if (action === 'library' || action === 'playtime' || action === 'achievements') {
       const steamid = String(body.steamid ?? '')
       if (!/^\d{17}$/.test(steamid)) return json({ error: 'steamid inválido' }, 400)
-      if (!(await ownSteamIds(userId)).has(steamid)) {
+      const owned = await ownSteamIds(userId)
+      // Conta sem SteamID nenhum no servidor: a app publicada guarda-o so no
+      // telemovel e envia-o ("link") antes de sincronizar, mas o ecra da
+      // biblioteca pode pedir primeiro. Passa como antes (com o limite). Isto
+      // nao e uma fronteira de seguranca: "link" aceita qualquer SteamID sem
+      // verificacao. A fronteira das conquistas pessoais e steam_links.
+      if (owned.size === 0) {
+        console.error('steam', action, 'steamid_unbound')
+      } else if (!owned.has(steamid)) {
         console.error('steam', action, 'steamid_not_owned')
         return json({ error: 'steamid_not_owned' }, 403)
       }
