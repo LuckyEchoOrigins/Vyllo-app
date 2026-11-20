@@ -11,17 +11,20 @@
 //   4. gravar (idempotente) e marcar a proxima verificacao.
 
 export const LIMITS = {
-  // Por utilizador: chamadas ao jogador (o catalogo e partilhado e so conta
-  // no orcamento global).
-  userPerHour: 60,
-  userPerDay: 300,
+  // Por utilizador: chamadas ao jogador e a biblioteca (o catalogo e
+  // partilhado e so conta no orcamento global). Uma biblioteca de 1000 jogos
+  // jogados importa-se em ~9 h de app aberta ou em 1 dia de segundo plano.
+  userPerHour: 120,
+  userPerDay: 1000,
   // Global por dia para esta funcionalidade: metade das 100 000 da chave,
   // para nunca apertar as horas (steam-cron) nem a pesquisa.
   globalPerDay: 50_000,
   // O mesmo jogo, a pedido, no maximo de 15 em 15 min (senao, a cache).
   gameCooldownMinutes: 15,
-  // Importacao a pedido: jogos por pedido (a app pede de novo para o resto).
+  // Importacao a pedido: jogos por pedido (a app pede de novo para o resto),
+  // e o tempo maximo de um pedido (a funcao tem 150 s).
   importBatch: 15,
+  importBudgetMs: 60_000,
   schemaMaxAgeDays: 7,
   percentMaxAgeHours: 24,
   // Revisoes sem atividade.
@@ -33,6 +36,13 @@ export const LIMITS = {
   backoffMaxHours: 24,
   // 429 da Steam: pausa global.
   pauseMinutes: 15,
+  // Reserva de um jogo durante a sincronizacao (expira sozinha).
+  lockSeconds: 120,
+  // Segundo plano: jogos por conta em cada corrida, contas cuja biblioteca
+  // Steam e relida em cada corrida, e a idade maxima dessa leitura.
+  cronPerUser: 25,
+  cronLibraries: 20,
+  libraryMaxAgeHours: 24,
 } as const
 
 /** Lingua da app -> lingua da Steam (parametro l). */
@@ -96,10 +106,21 @@ export function parsePercentages(json: unknown): Record<string, number> {
 }
 
 export type PlayerResult =
-  | { status: 'ok'; unlocked: { api_name: string; unlocktime: number }[] }
+  // locked: as que a Steam listou com achieved = 0 (evidencia de reposicao).
+  | { status: 'ok'; unlocked: { api_name: string; unlocktime: number }[]; locked: string[] }
   | { status: 'private' }
   | { status: 'none' }
   | { status: 'error'; rateLimited: boolean; keyRejected: boolean }
+
+/** Codigo curto de um erro (sem dados pessoais) para last_error. */
+export function errorCode(status: number, p?: { rateLimited?: boolean; keyRejected?: boolean }): string {
+  if (p?.rateLimited || status === 429) return 'rate_limited'
+  if (p?.keyRejected) return 'key_rejected'
+  if (status === 599) return 'timeout'
+  if (status >= 500) return `http_${status}`
+  if (status >= 400) return `http_${status}`
+  return 'bad_response'
+}
 
 /** GetPlayerAchievements (HTTP [status] + corpo) -> resultado. */
 export function parsePlayer(status: number, json: unknown): PlayerResult {
@@ -114,18 +135,46 @@ export function parsePlayer(status: number, json: unknown): PlayerResult {
   if (status >= 400 || error || stats?.success === false || !stats) {
     return { status: 'error', rateLimited: false, keyRejected: false }
   }
-  const list = (stats.achievements as unknown[] | undefined) ?? []
-  const unlocked: { api_name: string; unlocktime: number }[] = []
-  for (const raw of list) {
-    const a = raw as { apiname?: unknown; achieved?: unknown; unlocktime?: unknown }
-    if (typeof a.apiname !== 'string' || !(a.achieved === 1 || a.achieved === '1')) continue
-    const t = Number(a.unlocktime)
-    // 0 (ou invalido) = data desconhecida; nunca "agora".
-    unlocked.push({ api_name: a.apiname, unlocktime: Number.isFinite(t) && t > 0 ? Math.floor(t) : 0 })
-  }
   // Jogo sem conquistas: a Steam devolve playerstats sem a lista.
   if (!('achievements' in stats)) return { status: 'none' }
-  return { status: 'ok', unlocked }
+  if (!Array.isArray(stats.achievements)) return { status: 'error', rateLimited: false, keyRejected: false }
+  const unlocked: { api_name: string; unlocktime: number }[] = []
+  const locked: string[] = []
+  for (const raw of stats.achievements as unknown[]) {
+    const a = raw as { apiname?: unknown; achieved?: unknown; unlocktime?: unknown }
+    if (typeof a.apiname !== 'string' || a.apiname === '') continue
+    if (a.achieved === 1 || a.achieved === '1') {
+      const t = Number(a.unlocktime)
+      // 0 (ou invalido) = data desconhecida; nunca "agora".
+      unlocked.push({ api_name: a.apiname, unlocktime: Number.isFinite(t) && t > 0 ? Math.floor(t) : 0 })
+    } else if (a.achieved === 0 || a.achieved === '0') {
+      locked.push(a.apiname)
+    }
+  }
+  return { status: 'ok', unlocked, locked }
+}
+
+export type OwnedResult =
+  | { status: 'ok'; games: { app_id: number; minutes: number }[] }
+  | { status: 'private' }
+  | { status: 'error'; code: string }
+
+/** GetOwnedGames -> jogos e minutos. Sem "games" = detalhes de jogo privados. */
+export function parseOwnedGames(status: number, json: unknown): OwnedResult {
+  if (status !== 200) return { status: 'error', code: errorCode(status, { keyRejected: status === 401 || status === 403 }) }
+  const response = (json as { response?: Record<string, unknown> })?.response
+  if (!response || typeof response !== 'object') return { status: 'error', code: 'bad_response' }
+  // A Steam responde {} (sem game_count) quando os detalhes de jogo sao privados.
+  if (!('games' in response) && !('game_count' in response)) return { status: 'private' }
+  const games: { app_id: number; minutes: number }[] = []
+  for (const raw of (response.games as unknown[] | undefined) ?? []) {
+    const g = raw as { appid?: unknown; playtime_forever?: unknown }
+    const id = Number(g.appid)
+    if (!isAppId(id)) continue
+    const minutes = Number(g.playtime_forever)
+    games.push({ app_id: id, minutes: Number.isFinite(minutes) && minutes > 0 ? Math.floor(minutes) : 0 })
+  }
+  return { status: 'ok', games }
 }
 
 export function nextCheck(status: string, failures: number, now: Date): Date {
@@ -154,7 +203,7 @@ export type AppRow = {
 } | null
 
 export type SteamCall = (
-  method: 'schema' | 'player' | 'percentages',
+  method: 'schema' | 'player' | 'percentages' | 'owned',
   params: Record<string, string | number>,
 ) => Promise<{ status: number; json: unknown }>
 
@@ -200,8 +249,14 @@ async function pause(deps: SyncDeps) {
   await deps.rpc('steam_pause', { p_until: until.toISOString() })
 }
 
-/** Garante o catalogo do jogo (partilhado). False se a Steam limitou. */
-export async function ensureCatalog(deps: SyncDeps, appId: number, lang: string): Promise<AppRow | 'limited' | 'paused'> {
+/**
+ * Garante o catalogo do jogo (partilhado). 'unavailable' = a Steam nao
+ * respondeu ao esquema em ingles e nao ha catalogo guardado (falha
+ * temporaria: nunca se conclui "sem conquistas" por isso).
+ */
+export async function ensureCatalog(
+  deps: SyncDeps, appId: number, lang: string,
+): Promise<AppRow | 'limited' | 'paused' | { unavailable: string }> {
   const now = deps.now()
   let app = await deps.app(appId)
   const langs = lang === 'english' ? ['english'] : ['english', lang]
@@ -216,13 +271,21 @@ export async function ensureCatalog(deps: SyncDeps, appId: number, lang: string)
       await pause(deps)
       return 'paused'
     }
-    if (r.status >= 400) {
-      // App sem estatisticas (403) ou indisponivel: sem conquistas por agora.
+    if (r.status === 400 || r.status === 404) {
+      // A Steam diz que a app nao tem estatisticas (ou nao existe): ausencia
+      // comprovada, revista mais tarde (schemaMaxAgeDays).
       if (l === 'english') {
         await deps.rpc('steam_save_schema', { p_app_id: appId, p_lang: 'english', p_name: '', p_achievements: [] })
       }
-      deps.log?.('schema_http', { appId, status: r.status })
+      deps.log?.('schema_absent', { appId, status: r.status })
       app = await deps.app(appId)
+      continue
+    }
+    if (r.status !== 200 || !r.json || typeof r.json !== 'object') {
+      // 5xx, tempo esgotado, 401/403 (chave), corpo estranho: indisponivel.
+      // O catalogo guardado (se houver) continua a valer.
+      deps.log?.('schema_unavailable', { appId, status: r.status })
+      if (l === 'english' && !app) return { unavailable: errorCode(r.status, { keyRejected: r.status === 401 || r.status === 403 }) }
       continue
     }
     const schema = parseSchema(r.json)
@@ -254,7 +317,10 @@ export async function syncGame(deps: SyncDeps, input: SyncInput): Promise<SyncOu
   if (app === 'paused') return { result: 'paused' }
   if (app === 'limited') return { result: 'limited', reason: 'global' }
 
-  const save = async (status: string, unlocked: unknown[] | null, failures: number) => {
+  const save = async (
+    status: string, unlocked: unknown[] | null, failures: number,
+    extra: { locked?: string[]; error?: string } = {},
+  ) => {
     const saved = await deps.rpc('steam_save_player', {
       p_user: input.userId,
       p_steam_id: input.steamId,
@@ -263,10 +329,15 @@ export async function syncGame(deps: SyncDeps, input: SyncInput): Promise<SyncOu
       p_unlocked: unlocked,
       p_hours: input.hours,
       p_next_check: nextCheck(status, failures, deps.now()).toISOString(),
-    }) as { unlocked?: number; total?: number; new?: number } | null
+      p_locked: extra.locked ?? null,
+      p_error: extra.error ?? null,
+    }) as { unlocked?: number; total?: number; new?: number; relocked?: number } | null
     return { result: 'saved' as const, status, ...(saved ?? {}) }
   }
 
+  // Steam sem resposta e sem catalogo guardado: erro com recuo, nunca "sem
+  // conquistas".
+  if (app && 'unavailable' in app) return await save('error', null, input.failures + 1, { error: app.unavailable })
   if (!app || app.status !== 'ok') return await save('none', null, 0)
 
   const why = await take(deps, input.userId, 1)
@@ -283,8 +354,40 @@ export async function syncGame(deps: SyncDeps, input: SyncInput): Promise<SyncOu
       rateLimited: player.rateLimited,
       keyRejected: player.keyRejected,
     })
-    return await save('error', null, input.failures + 1)
+    return await save('error', null, input.failures + 1, { error: errorCode(r.status, player) })
   }
   if (player.status !== 'ok') return await save(player.status, null, 0)
-  return await save('ok', player.unlocked, 0)
+  return await save('ok', player.unlocked, 0, { locked: player.locked })
+}
+
+export type LibraryOutcome =
+  | { result: 'saved'; games: number; added: number; updated: number; gone: number; dropped: number }
+  | { result: 'private' }
+  | { result: 'error'; code: string }
+  | { result: 'limited'; reason: string }
+  | { result: 'paused' }
+
+/**
+ * Le a biblioteca Steam da conta verificada (GetOwnedGames, 1 chamada) e
+ * grava-a: os jogos jogados ficam por importar. Privada ou com erro: nada
+ * muda (os dados guardados ficam).
+ */
+export async function refreshLibrary(deps: SyncDeps, userId: string, steamId: string): Promise<LibraryOutcome> {
+  const why = await take(deps, userId, 1)
+  if (why === 'paused') return { result: 'paused' }
+  if (why) return { result: 'limited', reason: why }
+  const r = await deps.steam('owned', { steamid: steamId })
+  if (r.status === 429) {
+    await pause(deps)
+    return { result: 'paused' }
+  }
+  const owned = parseOwnedGames(r.status, r.json)
+  if (owned.status === 'private') return { result: 'private' }
+  if (owned.status === 'error') {
+    deps.log?.('library_error', { status: r.status, code: owned.code })
+    return { result: 'error', code: owned.code }
+  }
+  const saved = await deps.rpc('steam_save_library', { p_user: userId, p_games: owned.games }) as
+    { games: number; added: number; updated: number; gone: number; dropped: number }
+  return { result: 'saved', ...saved }
 }
