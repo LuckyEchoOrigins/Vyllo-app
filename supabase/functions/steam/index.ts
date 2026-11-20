@@ -104,6 +104,64 @@ async function verifyAuth(req: Request): Promise<string | null> {
   } catch { return null }
 }
 
+// ── Acesso antigo: dono do SteamID e limites ──────────────────────────────
+// As acoes com dados de um jogador (library, playtime, achievements) so
+// aceitam o SteamID da propria conta: o guardado no servidor
+// (profiles.steam_id, ainda nao verificado, que serve as horas) ou o
+// verificado por OpenID (steam_links). "profile" (confirmar uma conta antes
+// de a ligar) aceita outro, com um limite curto. As acoes que gastam a chave
+// tem limites por utilizador (steam_rate_take, na migracao da Fase 2A).
+const LEGACY_LIMITS: Record<string, [number, number]> = {
+  // [por hora, por dia]. A app sincroniza no maximo de 30 em 30 min uma
+  // chamada por jogo (horas) e outra (conquistas, Premium): 200 jogos cabem.
+  player: [1000, 6000],
+  profile: [20, 60],
+  definitions: [120, 600],
+  resolve: [30, 120],
+}
+
+const serviceHeaders = () => {
+  const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  return { apikey: service, Authorization: `Bearer ${service}`, 'Content-Type': 'application/json' }
+}
+
+/** SteamIDs da conta: o do perfil (antigo) e o verificado. */
+async function ownSteamIds(userId: string): Promise<Set<string>> {
+  const base = `${Deno.env.get('SUPABASE_URL')}/rest/v1`
+  const ids = new Set<string>()
+  const read = async (path: string) => {
+    try {
+      const r = await fetch(`${base}/${path}`, { headers: serviceHeaders(), signal: AbortSignal.timeout(4000) })
+      if (!r.ok) return
+      for (const row of await r.json() as { steam_id?: string | null }[]) if (row.steam_id) ids.add(String(row.steam_id))
+    } catch { /* sem resposta: nenhum id */ }
+  }
+  await Promise.all([
+    read(`profiles?select=steam_id&id=eq.${userId}`),
+    read(`steam_links?select=steam_id&user_id=eq.${userId}`),
+  ])
+  return ids
+}
+
+/** Reserva uma chamada no limite [bucket]; false se passou. Sem a funcao
+ * (base antiga) deixa passar, para nao partir a app publicada. */
+async function rateOk(userId: string, bucket: string): Promise<boolean> {
+  const [hour, day] = LEGACY_LIMITS[bucket]
+  try {
+    const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1/rpc/steam_rate_take`, {
+      method: 'POST',
+      headers: serviceHeaders(),
+      body: JSON.stringify({ p_user: userId, p_bucket: `legacy_${bucket}`, p_hour: hour, p_day: day }),
+      signal: AbortSignal.timeout(4000),
+    })
+    if (r.status === 404) return true
+    if (!r.ok) return true
+    return (await r.json()) === true
+  } catch {
+    return true
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -118,6 +176,18 @@ Deno.serve(async (req) => {
     const { action } = body
     const key = Deno.env.get('STEAM_API_KEY') || ''
     const headers = { 'User-Agent': UA, 'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8' }
+
+    if (action === 'library' || action === 'playtime' || action === 'achievements') {
+      const steamid = String(body.steamid ?? '')
+      if (!/^\d{17}$/.test(steamid)) return json({ error: 'steamid inválido' }, 400)
+      if (!(await ownSteamIds(userId)).has(steamid)) {
+        console.error('steam', action, 'steamid_not_owned')
+        return json({ error: 'steamid_not_owned' }, 403)
+      }
+      if (!(await rateOk(userId, 'player'))) return json({ error: 'rate_limited' }, 429)
+    } else if (action === 'profile' || action === 'definitions' || action === 'resolve') {
+      if (!(await rateOk(userId, action))) return json({ error: 'rate_limited' }, 429)
+    }
 
     // ── search ────────────────────────────────────────────────────────────────
     if (action === 'search') {

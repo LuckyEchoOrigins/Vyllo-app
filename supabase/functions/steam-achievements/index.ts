@@ -78,7 +78,6 @@ type Game = { app_id: number; status: string; checked_at: string | null; failure
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'method' }, 405)
-  if (!KEY) return json({ error: 'not_configured' }, 500)
   let body: Record<string, unknown> = {}
   try {
     body = await req.json()
@@ -88,6 +87,7 @@ Deno.serve(async (req) => {
   if (body.action === 'cron') {
     const secret = req.headers.get('x-cron-secret') ?? ''
     if (!CRON_SECRET || secret !== CRON_SECRET) return json({ error: 'unauthorized' }, 401)
+    if (!KEY) return json({ error: 'not_configured' }, 503)
     const limit = Math.min(Math.max(Number(body.limit) || 100, 1), 300)
     const due = await rpc('steam_due_games', { p_limit: limit }) as
       { user_id: string; steam_id: string; app_id: number; hours: number | null; reason: string }[]
@@ -133,6 +133,7 @@ Deno.serve(async (req) => {
   }
 
   if (body.action === 'import') {
+    if (!KEY) return json({ error: 'not_configured' }, 503)
     await rpc('steam_enqueue_library', { p_user: userId })
     const pending = await select<Game>(
       `steam_user_games?select=app_id,status,checked_at,failures&user_id=eq.${userId}` +
@@ -174,6 +175,7 @@ Deno.serve(async (req) => {
       await ensureCatalog(deps, appId, lang)
       return json({ result: 'cached', status: game.status })
     }
+    if (!KEY) return json({ error: 'not_configured' }, 503)
     const out = await syncGame(deps, {
       userId, steamId: account.steam_id, appId, lang, hours, failures: game?.failures ?? 0,
     })

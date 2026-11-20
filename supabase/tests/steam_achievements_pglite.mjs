@@ -325,6 +325,16 @@ await check('limites: por hora, por dia, global e pausa', async () => {
   eq((await one(`select steam_take_calls($1, 1, 3, 5, 100) r`, [C])).r, 'not_linked')
 })
 
+await check('limites da funcao antiga: por balde, hora e dia', async () => {
+  const take = async () => (await one(`select steam_rate_take($1, 'legacy_profile', 2, 3) r`, [C])).r
+  eq([await take(), await take(), await take()], [true, true, false])
+  await db.exec(`update steam_rate_limits set hour_start = now() - interval '2 hours' where user_id = '${C}'`)
+  eq([await take(), await take()], [true, false])
+  eq((await one(`select (steam_rate_take($1, 'legacy_player', 2, 3)) r`, [C])).r, true)
+  await as(C, () => throwsLike(`select steam_rate_take('${C}', 'x', 9, 9)`, /permission denied/))
+  await as(C, () => throwsLike(`select * from steam_rate_limits`, /permission denied/))
+})
+
 // ── Fila ─────────────────────────────────────────────────────────────────────
 await check('importar: so os jogos Steam do proprio utilizador', async () => {
   eq((await one(`select steam_enqueue_library($1) n`, [A])).n, 1) // Portal 2 (Celeste ja existe)

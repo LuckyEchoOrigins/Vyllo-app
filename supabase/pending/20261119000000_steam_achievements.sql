@@ -118,6 +118,18 @@ create table public.steam_api_budget (
   paused_until  timestamptz
 );
 
+-- Limites por utilizador da funcao antiga "steam" (contas com ou sem
+-- verificacao): uma linha por utilizador e balde (ex. legacy_player).
+create table public.steam_rate_limits (
+  user_id       uuid not null references auth.users (id) on delete cascade,
+  bucket        text not null check (char_length(bucket) between 1 and 40),
+  hour_start    timestamptz not null default now(),
+  hour_calls    integer not null default 0,
+  day_start     date not null default current_date,
+  day_calls     integer not null default 0,
+  primary key (user_id, bucket)
+);
+
 -- ── RLS ─────────────────────────────────────────────────────────────────────
 alter table public.steam_apps enable row level security;
 alter table public.steam_achievements enable row level security;
@@ -125,6 +137,7 @@ alter table public.steam_links enable row level security;
 alter table public.steam_user_games enable row level security;
 alter table public.steam_user_achievements enable row level security;
 alter table public.steam_api_budget enable row level security;
+alter table public.steam_rate_limits enable row level security;
 
 -- Catalogo: dados publicos de jogos, so leitura para quem tem sessao.
 create policy "Catalogo Steam: leitura" on public.steam_apps
@@ -141,7 +154,8 @@ create policy "Conquistas: as proprias" on public.steam_user_achievements
 -- steam_api_budget: sem politicas (so o servico).
 
 revoke all on public.steam_apps, public.steam_achievements, public.steam_links,
-  public.steam_user_games, public.steam_user_achievements, public.steam_api_budget
+  public.steam_user_games, public.steam_user_achievements, public.steam_api_budget,
+  public.steam_rate_limits
   from anon, authenticated;
 grant select on public.steam_apps, public.steam_achievements, public.steam_links,
   public.steam_user_games, public.steam_user_achievements to authenticated;
@@ -246,6 +260,40 @@ begin
   end if;
   update steam_api_budget set calls = calls + p_calls where day = current_date;
   return null;
+end $$;
+
+-- Uma chamada no balde [p_bucket] do utilizador, se cabe na hora e no dia.
+create function public.steam_rate_take(
+  p_user uuid, p_bucket text, p_hour integer, p_day integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v steam_rate_limits;
+begin
+  insert into steam_rate_limits (user_id, bucket) values (p_user, p_bucket)
+  on conflict do nothing;
+  select * into v from steam_rate_limits
+   where user_id = p_user and bucket = p_bucket for update;
+  if v.hour_start < now() - interval '1 hour' then
+    v.hour_start := now(); v.hour_calls := 0;
+  end if;
+  if v.day_start <> current_date then
+    v.day_start := current_date; v.day_calls := 0;
+  end if;
+  if v.hour_calls >= p_hour or v.day_calls >= p_day then
+    update steam_rate_limits set hour_start = v.hour_start, hour_calls = v.hour_calls,
+           day_start = v.day_start, day_calls = v.day_calls
+     where user_id = p_user and bucket = p_bucket;
+    return false;
+  end if;
+  update steam_rate_limits
+     set hour_start = v.hour_start, hour_calls = v.hour_calls + 1,
+         day_start = v.day_start, day_calls = v.day_calls + 1
+   where user_id = p_user and bucket = p_bucket;
+  return true;
 end $$;
 
 -- 429 da Steam: pausa global (todas as chamadas) ate p_until.
@@ -485,6 +533,7 @@ revoke all on function public.steam_link_verified(uuid, text),
   public.steam_unlink(uuid), public.steam_set_consent(uuid, boolean, integer),
   public.steam_take_calls(uuid, integer, integer, integer, integer),
   public.steam_pause(timestamptz),
+  public.steam_rate_take(uuid, text, integer, integer),
   public.steam_save_schema(integer, text, text, jsonb),
   public.steam_save_percentages(integer, jsonb),
   public.steam_save_player(uuid, text, integer, text, jsonb, numeric, timestamptz),
@@ -495,6 +544,7 @@ grant execute on function public.steam_link_verified(uuid, text),
   public.steam_unlink(uuid), public.steam_set_consent(uuid, boolean, integer),
   public.steam_take_calls(uuid, integer, integer, integer, integer),
   public.steam_pause(timestamptz),
+  public.steam_rate_take(uuid, text, integer, integer),
   public.steam_save_schema(integer, text, text, jsonb),
   public.steam_save_percentages(integer, jsonb),
   public.steam_save_player(uuid, text, integer, text, jsonb, numeric, timestamptz),
@@ -549,6 +599,7 @@ create function public.achievement_marks_json(p_text text)
 returns jsonb
 language plpgsql
 immutable
+set search_path = pg_catalog
 as $f$
 declare
   v jsonb;
