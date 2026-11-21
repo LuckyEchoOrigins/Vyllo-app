@@ -229,6 +229,29 @@ try {
   const search = await fn('steam', B.token, { action: 'search', q: 'Celeste' })
   ok(search.status === 200, 'pesquisa continua a funcionar')
 
+  // ── 7b. Fase 2C: leituras da interface pelo PostgREST real ─────────────────
+  const rest = (fnName, token, body) => http(`/rest/v1/rpc/${fnName}`, { method: 'POST', token, body })
+  const sum = await rest('steam_achievement_summary', A.token, {})
+  ok(sum.status === 200 && sum.json?.unlocked === 2 && sum.json?.total === 2 && sum.json?.games === 1,
+    '2C resumo: so dados sincronizados (2/2, 1 jogo)', JSON.stringify(sum.json))
+  const col = await rest('steam_achievement_collection', A.token, { p_lang: 'portuguese', p_sort: 'recent' })
+  ok(col.status === 200 && col.json?.map((r) => r.api_name).join() === 'T_CH1,T_CH2' && Number(col.json[0].total_count) === 2,
+    '2C colecao: com data primeiro, sem data depois; contagem total', JSON.stringify(col.json?.map((r) => [r.api_name, r.unlocked_at])))
+  const lockedOnly = await rest('steam_achievement_collection', A.token, { p_lang: 'english', p_state: 'locked' })
+  ok(lockedOnly.status === 200 && lockedOnly.json.length === 0, '2C filtro bloqueadas: nenhuma')
+  const found = await rest('steam_achievement_collection', A.token, { p_lang: 'english', p_search: 'two', p_limit: 1 })
+  ok(found.status === 200 && found.json?.[0]?.api_name === 'T_CH2' && Number(found.json[0].total_count) === 1, '2C pesquisa + pagina')
+  const gameRow = await rest('steam_achievement_games', A.token, { p_app_id: GAME })
+  ok(gameRow.status === 200 && gameRow.json?.[0]?.unlocked === 2 && gameRow.json?.[0]?.total === 2, '2C jogo: contagens ao vivo', JSON.stringify(gameRow.json))
+  const anonSum = await rest('steam_achievement_summary', null, {})
+  ok(anonSum.status === 401 || anonSum.status === 403, '2C anon nao le o resumo', `(${anonSum.status})`)
+  const otherSum = await rest('steam_achievement_summary', B.token, {})
+  ok(otherSum.status === 200 && otherSum.json?.unlocked === 0, '2C outra conta: nada de A')
+  const cand = await rest('steam_import_candidates', A.token, { p_user: A.id, p_limit: 10, p_refresh: true })
+  ok(cand.status >= 400, '2C candidatos: so o servico', `(${cand.status})`)
+  const manual = await fn('steam-achievements', A.token, { action: 'import', refresh: true })
+  ok(manual.status === 503, '2C atualizacao manual sem chave: 503, nada chamado', `(${manual.status})`)
+
   // ── 8. Catalogo vs dados pessoais na limpeza ────────────────────────────────
   sql(`select steam_unlink('${A.id}')`)
   const after = sql(`select (select count(*)::int from steam_user_games where user_id = '${A.id}') g,
