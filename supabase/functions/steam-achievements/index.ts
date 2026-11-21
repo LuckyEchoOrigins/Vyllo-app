@@ -5,7 +5,9 @@
 //   {action:"status"}                     conta verificada, consentimento, progresso
 //   {action:"progress"}                   so o progresso da importacao
 //   {action:"consent", consent, version}  sincronizacao automatica (Premium)
-//   {action:"import", lang}               importa ate LIMITS.importBatch jogos
+//   {action:"import", lang, refresh}      importa ate LIMITS.importBatch jogos
+//                                         (refresh: atualizacao manual, com os
+//                                         jogos com atividade desde a ultima vez)
 //                                         (colecao Vyllo + jogos jogados da
 //                                         biblioteca Steam); a app repete
 //                                         enquanto "remaining" > 0
@@ -71,11 +73,24 @@ const deps: SyncDeps = {
   log: (event, detail) => console.error('steam-achievements', event, JSON.stringify(detail)),
 }
 
-type Link = { steam_id: string; auto_sync_consent_at: string | null; library_at: string | null }
+type Link = {
+  steam_id: string; auto_sync_consent_at: string | null; library_at: string | null
+  hour_start: string; day_start: string
+}
 const link = async (userId: string) =>
   (await select<Link>(
-    `steam_links?select=steam_id,auto_sync_consent_at,library_at&user_id=eq.${userId}`,
+    `steam_links?select=steam_id,auto_sync_consent_at,library_at,hour_start,day_start&user_id=eq.${userId}`,
   ))[0] ?? null
+
+/** Quando volta a haver chamadas depois de um limite da conta (para a app). */
+async function retryAt(userId: string, reason: string | null): Promise<string | null> {
+  if (reason !== 'user_hour' && reason !== 'user_day') return null
+  const fresh = await link(userId)
+  if (!fresh) return null
+  if (reason === 'user_hour') return new Date(Date.parse(fresh.hour_start) + 3_600_000).toISOString()
+  const d = new Date(`${fresh.day_start}T00:00:00Z`)
+  return new Date(d.getTime() + 86_400_000).toISOString()
+}
 
 /** Horas do jogo na colecao Vyllo (arredondadas como em steam_due_games). */
 async function collectionHours(userId: string, appId: number): Promise<number | null | undefined> {
@@ -104,8 +119,10 @@ const release = async (userId: string, appIds: number[]) => {
 }
 const progress = async (userId: string) => await rpc('steam_import_progress', { p_user: userId })
 
-const libraryStale = (account: Link) =>
-  !account.library_at || Date.now() - Date.parse(account.library_at) > LIMITS.libraryMaxAgeHours * 3_600_000
+/** Biblioteca a reler: com mais de um dia, ou de uma hora na atualizacao manual. */
+const libraryStale = (account: Link, refresh: boolean) =>
+  !account.library_at ||
+  Date.now() - Date.parse(account.library_at) > (refresh ? 1 : LIMITS.libraryMaxAgeHours) * 3_600_000
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
@@ -200,23 +217,25 @@ Deno.serve(async (req) => {
 
   if (body.action === 'import') {
     if (!KEY) return json({ error: 'not_configured' }, 503)
+    // refresh: a atualizacao manual (biblioteca com mais de 1 h e jogos com
+    // atividade desde a ultima vez); sem ele, so o que falta importar.
+    const refresh = body.refresh === true
     // Pedir para importar e retomar.
     await rpc('steam_set_import_paused', { p_user: userId, p_paused: false })
     await rpc('steam_enqueue_library', { p_user: userId })
     let library: string | null = null
-    if (libraryStale(account)) {
+    if (libraryStale(account, refresh)) {
       const out = await refreshLibrary(deps, userId, account.steam_id)
       library = out.result === 'error' ? `error:${out.code}` : out.result
       if (out.result === 'paused' || out.result === 'limited') {
-        return json({ stopped: out.result === 'paused' ? 'paused' : out.reason, library, progress: await progress(userId) }, 429)
+        const reason = out.result === 'paused' ? 'paused' : out.reason
+        return json({ stopped: reason, retry_at: await retryAt(userId, reason), library, progress: await progress(userId) }, 429)
       }
     }
-    const now = new Date().toISOString()
-    const candidates = await select<Game>(
-      `steam_user_games?select=${GAME_COLS}&user_id=eq.${userId}` +
-        `&or=(status.eq.pending,and(status.eq.error,next_check_at.lte.${now}))` +
-        `&order=status.desc,next_check_at.asc&limit=${LIMITS.importBatch * 2}`,
-    )
+    type Candidate = { app_id: number; failures: number; reason: string }
+    const candidates = await rpc('steam_import_candidates', {
+      p_user: userId, p_limit: LIMITS.importBatch * 2, p_refresh: refresh,
+    }) as Candidate[] ?? []
     const mine = new Set(await claim(userId, candidates.map((g) => g.app_id)))
     const batch = candidates.filter((g) => mine.has(g.app_id)).slice(0, LIMITS.importBatch)
     await release(userId, [...mine].filter((id) => !batch.some((g) => g.app_id === id)))
@@ -244,11 +263,12 @@ Deno.serve(async (req) => {
         break
       }
     }
-    const p = await progress(userId) as { pending?: number } | null
+    // O que falta (o mesmo criterio, ate 100): a app repete enquanto > 0.
+    const left = await rpc('steam_import_candidates', { p_user: userId, p_limit: 100, p_refresh: refresh }) as Candidate[] ?? []
     return json({
-      ...counts, library, stopped: stop,
+      ...counts, library, stopped: stop, retry_at: await retryAt(userId, stop),
       busy: candidates.length - mine.size,
-      remaining: p?.pending ?? 0, progress: p,
+      remaining: left.length, progress: await progress(userId),
     })
   }
 
