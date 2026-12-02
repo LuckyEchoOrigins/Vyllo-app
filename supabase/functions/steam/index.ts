@@ -1,4 +1,5 @@
 import { steamHours } from '../_shared/steam_hours.ts'
+import { redactSecrets } from '../_shared/redact.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -408,6 +409,9 @@ Deno.serve(async (req) => {
 
     return json({ error: 'action required' }, 400)
   } catch (e) {
-    return new Response(JSON.stringify({ error: (e as Error).message }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    // Um erro de rede do fetch traz o URL com a chave da Steam: ao cliente so
+    // um codigo; no registo, a mensagem com a chave tapada.
+    console.error('steam', 'internal', redactSecrets(String(e)))
+    return new Response(JSON.stringify({ error: 'internal' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 })

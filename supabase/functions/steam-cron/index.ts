@@ -12,6 +12,7 @@
 // de 50 em 50 minutos, e no maximo MAX_USERS por chamada.
 
 import { isRoundingOf, steamHours } from '../_shared/steam_hours.ts'
+import { redactSecrets } from '../_shared/redact.ts'
 
 const URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -180,7 +181,8 @@ Deno.serve(async () => {
       games += await syncUser(profile, now)
       users++
     } catch (error) {
-      console.error('steam-cron', profile.id, String(error))
+      // A mensagem de um erro de rede traz o URL com a chave: tapada.
+      console.error('steam-cron', profile.id, redactSecrets(String(error)))
     }
   }
   return new Response(JSON.stringify({ users, games }), {
