@@ -411,7 +411,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     // Um erro de rede do fetch traz o URL com a chave da Steam: ao cliente so
     // um codigo; no registo, a mensagem com a chave tapada.
-    console.error('steam', 'internal', redactSecrets(String(e)))
+    console.error('steam', 'internal', redactSecrets(String(e), [Deno.env.get('STEAM_API_KEY') ?? '']))
     return new Response(JSON.stringify({ error: 'internal' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 })

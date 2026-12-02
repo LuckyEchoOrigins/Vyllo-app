@@ -182,7 +182,7 @@ Deno.serve(async () => {
       users++
     } catch (error) {
       // A mensagem de um erro de rede traz o URL com a chave: tapada.
-      console.error('steam-cron', profile.id, redactSecrets(String(error)))
+      console.error('steam-cron', profile.id, redactSecrets(String(error), [STEAM_KEY]))
     }
   }
   return new Response(JSON.stringify({ users, games }), {
