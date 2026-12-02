@@ -329,3 +329,16 @@ test('2B: limites revistos', () => {
   assert.equal(LIMITS.gameCooldownMinutes, 15)
   assert.ok(LIMITS.userPerDay * 1 <= LIMITS.globalPerDay)
 })
+
+test('teste real: nomes da loja (include_appinfo) tem prioridade; so dos jogos jogados', async () => {
+  const w = world({ owned: { status: 200, json: { response: { game_count: 3, games: [
+    { appid: 356190, playtime_forever: 600, name: 'Middle-earth: Shadow of War' },
+    { appid: 252950, playtime_forever: 0, name: 'Rocket League' },
+    { appid: 205100, playtime_forever: 90 },
+  ] } } } })
+  await refreshLibrary(w.deps, 'u1', input.steamId)
+  assert.deepEqual(w.rpcCalls.find((c) => c.fn === 'steam_save_library')!.args.p_games,
+    [{ app_id: 356190, minutes: 600 }, { app_id: 252950, minutes: 0 }, { app_id: 205100, minutes: 90 }])
+  assert.deepEqual(w.rpcCalls.find((c) => c.fn === 'steam_save_app_names')!.args.p_names,
+    [{ app_id: 356190, name: 'Middle-earth: Shadow of War' }])
+})

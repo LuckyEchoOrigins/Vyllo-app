@@ -155,7 +155,7 @@ export function parsePlayer(status: number, json: unknown): PlayerResult {
 }
 
 export type OwnedResult =
-  | { status: 'ok'; games: { app_id: number; minutes: number }[] }
+  | { status: 'ok'; games: { app_id: number; minutes: number; name?: string }[] }
   | { status: 'private' }
   | { status: 'error'; code: string }
 
@@ -166,13 +166,20 @@ export function parseOwnedGames(status: number, json: unknown): OwnedResult {
   if (!response || typeof response !== 'object') return { status: 'error', code: 'bad_response' }
   // A Steam responde {} (sem game_count) quando os detalhes de jogo sao privados.
   if (!('games' in response) && !('game_count' in response)) return { status: 'private' }
-  const games: { app_id: number; minutes: number }[] = []
+  const games: { app_id: number; minutes: number; name?: string }[] = []
   for (const raw of (response.games as unknown[] | undefined) ?? []) {
-    const g = raw as { appid?: unknown; playtime_forever?: unknown }
+    const g = raw as { appid?: unknown; playtime_forever?: unknown; name?: unknown }
     const id = Number(g.appid)
     if (!isAppId(id)) continue
     const minutes = Number(g.playtime_forever)
-    games.push({ app_id: id, minutes: Number.isFinite(minutes) && minutes > 0 ? Math.floor(minutes) : 0 })
+    // O nome da loja (include_appinfo): o do esquema de conquistas pode ser
+    // um nome de codigo ("Kraken"), de outra edicao ou vazio.
+    const name = typeof g.name === 'string' ? g.name.trim().slice(0, 200) : ''
+    games.push({
+      app_id: id,
+      minutes: Number.isFinite(minutes) && minutes > 0 ? Math.floor(minutes) : 0,
+      ...(name ? { name } : {}),
+    })
   }
   return { status: 'ok', games }
 }
@@ -387,7 +394,13 @@ export async function refreshLibrary(deps: SyncDeps, userId: string, steamId: st
     deps.log?.('library_error', { status: r.status, code: owned.code })
     return { result: 'error', code: owned.code }
   }
-  const saved = await deps.rpc('steam_save_library', { p_user: userId, p_games: owned.games }) as
-    { games: number; added: number; updated: number; gone: number; dropped: number }
+  const saved = await deps.rpc('steam_save_library', {
+    p_user: userId,
+    p_games: owned.games.map(({ app_id, minutes }) => ({ app_id, minutes })),
+  }) as { games: number; added: number; updated: number; gone: number; dropped: number }
+  // Nomes da loja dos jogos jogados (os que se importam): mais fiaveis que os
+  // do esquema de conquistas.
+  const names = owned.games.filter((g) => g.name && g.minutes > 0).map(({ app_id, name }) => ({ app_id, name }))
+  if (names.length) await deps.rpc('steam_save_app_names', { p_names: names })
   return { result: 'saved', ...saved }
 }

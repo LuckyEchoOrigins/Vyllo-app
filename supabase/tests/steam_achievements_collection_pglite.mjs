@@ -37,7 +37,7 @@ create policy "own items" on public.items for select to authenticated using (use
 grant select on public.items to authenticated;
 `
 const files = ['20261119000000_steam_achievements.sql', '20261120000000_steam_achievements_sync.sql',
-  '20261121000000_steam_achievements_collection.sql']
+  '20261121000000_steam_achievements_collection.sql', '20261202000000_steam_app_names.sql']
 
 const db = new PGlite()
 await db.exec(preamble)
@@ -276,6 +276,20 @@ await check('3 000 conquistas: paginas consistentes, contagens certas, tempo', a
   const locked = await as(C, () => q(`select total_count from steam_achievement_collection('english', 'of 9000', 'locked', null, 35, 'rarest', 10, 0)`))
   ok(Number(locked[0].total_count) > 0 && Number(locked[0].total_count) < 3000, 'filtros combinados contam o conjunto filtrado')
   console.log(`       (15 paginas de 200 em ${Math.round(ms)} ms no PGlite)`)
+})
+
+// Encontrado no teste real (2026-12-02): nomes do esquema errados.
+await check('nomes: o da loja ganha ao do esquema (nome de codigo, edicao, vazio)', async () => {
+  await db.exec(`select steam_save_app_names('[{"app_id":356190,"name":"Middle-earth: Shadow of War"},{"app_id":205100,"name":"Dishonored"},{"app_id":"x","name":"y"},{"app_id":1,"name":"  "}]'::jsonb);
+    select steam_save_schema(356190, 'english', 'Kraken', '[{"api_name":"K1","name":"One"}]'::jsonb);
+    select steam_save_schema(205100, 'english', '', '[{"api_name":"D1","name":"One"}]'::jsonb);
+    select steam_save_schema(1145361, 'english', 'Only Schema', '[{"api_name":"Z","name":"Z"}]'::jsonb);`)
+  const rows = await q(`select app_id, name from steam_apps where app_id in (356190, 205100, 1145361, 1) order by app_id`)
+  eq(rows, [
+    { app_id: 205100, name: 'Dishonored' },
+    { app_id: 356190, name: 'Middle-earth: Shadow of War' },
+    { app_id: 1145361, name: 'Only Schema' },
+  ])
 })
 
 console.log(`\n${passed} ok, ${failures.length} falharam`)

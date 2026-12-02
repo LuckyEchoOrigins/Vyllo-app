@@ -49,7 +49,7 @@ const steam: SteamCall = async (method, params) => {
     : method === 'schema'
     ? `${STATS}/GetSchemaForGame/v2/?key=${KEY}&${q}`
     : method === 'owned'
-    ? `${PLAYER}/GetOwnedGames/v1/?key=${KEY}&include_played_free_games=1&format=json&${q}`
+    ? `${PLAYER}/GetOwnedGames/v1/?key=${KEY}&include_appinfo=1&include_played_free_games=1&format=json&${q}`
     : `${STATS}/GetPlayerAchievements/v1/?key=${KEY}&${q}`
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(8000) })
