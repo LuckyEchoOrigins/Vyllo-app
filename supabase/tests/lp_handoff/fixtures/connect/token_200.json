@@ -1,0 +1,18 @@
+{
+  "contract": "vyllo.activity.v1",
+  "access_token": "vlp_token_EXAMPLE_not_real_token_EXAMPLE_not_re",
+  "token_type": "Bearer",
+  "connection_id": "cn_Ex4mpleConnection0001x",
+  "idle_expiry_days": 180,
+  "grant": {
+    "revision": 1,
+    "scopes": [
+      "games",
+      "episodes",
+      "books"
+    ],
+    "detail": "titles",
+    "history_from": "2026-11-11",
+    "updated_at": "2026-12-11T10:04:31Z"
+  }
+}

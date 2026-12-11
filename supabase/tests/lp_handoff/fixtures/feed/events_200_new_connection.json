@@ -1,0 +1,209 @@
+{
+  "contract": "vyllo.activity.v1",
+  "status": "complete",
+  "connection_id": "cn_Ex4mpleConnection0002x",
+  "generated_at": "2026-12-11T10:05:00Z",
+  "grant": {
+    "revision": 1,
+    "scopes": [
+      "games",
+      "films",
+      "episodes",
+      "books"
+    ],
+    "detail": "titles",
+    "history_from": "2026-11-11",
+    "updated_at": "2026-12-11T11:00:00Z"
+  },
+  "window": {
+    "from": "2026-11-12",
+    "to": "2026-12-11",
+    "tz": "Europe/Lisbon",
+    "effective_from": "2026-11-12"
+  },
+  "events": [
+    {
+      "id": "ev_XliuSdaxRkBniKKVDn-lev",
+      "version": "v_kspMReIfo6A",
+      "type": "game.session",
+      "occurred_at": "2026-12-09T20:14:03Z",
+      "ended_at": "2026-12-09T21:52:40Z",
+      "occurred_on": null,
+      "date_basis": "measured",
+      "date_precision": "second",
+      "recorded_at": "2026-12-09T21:53:10Z",
+      "group": null,
+      "item": {
+        "ref": "it_nG2WP42P6qwwD6ctRFR0Np",
+        "category": "game",
+        "title": "Lanterna do Norte"
+      },
+      "details": {
+        "duration_seconds": 5917
+      },
+      "source": "playtime",
+      "confidence": "high"
+    },
+    {
+      "id": "ev_KWKOPvzGTVwD-wU5YN0Rg4",
+      "version": "v_IM2nD1PHNQ1",
+      "type": "show.episode",
+      "occurred_at": "2026-12-10T22:41:07Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "marked_at",
+      "date_precision": "action",
+      "recorded_at": "2026-12-10T22:41:07Z",
+      "group": "gr_jYFfhzBYepGyH_wmopntIg",
+      "item": {
+        "ref": "it_mlu96RzzL11qRROg0sb7qi",
+        "category": "show",
+        "title": "Maré Alta"
+      },
+      "details": {
+        "season": 2,
+        "episode": 5,
+        "rewatch": false
+      },
+      "source": "app",
+      "confidence": "high"
+    },
+    {
+      "id": "ev_hwLJdRN96468gWwg5KtGYF",
+      "version": "v_qBHQPTycKyc",
+      "type": "show.episode",
+      "occurred_at": "2026-12-10T22:41:07Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "marked_at",
+      "date_precision": "action",
+      "recorded_at": "2026-12-10T22:41:07Z",
+      "group": "gr_jYFfhzBYepGyH_wmopntIg",
+      "item": {
+        "ref": "it_mlu96RzzL11qRROg0sb7qi",
+        "category": "show",
+        "title": "Maré Alta"
+      },
+      "details": {
+        "season": 2,
+        "episode": 6,
+        "rewatch": false
+      },
+      "source": "app",
+      "confidence": "high"
+    },
+    {
+      "id": "ev__5hDt_JtGuUQAM0XBz5Th5",
+      "version": "v_PJJLmQAjIJo",
+      "type": "show.episode",
+      "occurred_at": "2026-12-08T21:30:00Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "declared",
+      "date_precision": "second",
+      "recorded_at": "2026-12-09T08:02:51Z",
+      "group": null,
+      "item": {
+        "ref": "it_r1WuyLwu-W206S1HMsEv2T",
+        "category": "show",
+        "title": "Casa das Dunas"
+      },
+      "details": {
+        "season": 1,
+        "episode": 3,
+        "rewatch": true
+      },
+      "source": "app",
+      "confidence": "medium"
+    },
+    {
+      "id": "ev_eLOjoRa_Acz2uPB5h2nXOW",
+      "version": "v_Di1NBj4BCRu",
+      "type": "show.episode",
+      "occurred_at": null,
+      "ended_at": null,
+      "occurred_on": "2026-12-07",
+      "date_basis": "declared",
+      "date_precision": "day",
+      "recorded_at": "2026-12-09T08:02:51Z",
+      "group": null,
+      "item": {
+        "ref": "it_r1WuyLwu-W206S1HMsEv2T",
+        "category": "show",
+        "title": "Casa das Dunas"
+      },
+      "details": {
+        "season": 1,
+        "episode": 2,
+        "rewatch": false
+      },
+      "source": "app",
+      "confidence": "medium"
+    },
+    {
+      "id": "ev_aOCpRhMEpC-cEjGGvrWAn7",
+      "version": "v_kGtCtLEZrOM",
+      "type": "show.episodes",
+      "occurred_at": "2026-11-20T19:05:12Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "marked_at",
+      "date_precision": "action",
+      "recorded_at": "2026-11-20T19:05:12Z",
+      "group": null,
+      "item": {
+        "ref": "it_x7hflQ2QjaBMJbnDtqu77z",
+        "category": "show",
+        "title": "Rua dos Correios"
+      },
+      "details": {
+        "episode_count": 3,
+        "last_label": "T1 E6",
+        "rewatch": false
+      },
+      "source": "app",
+      "confidence": "medium"
+    },
+    {
+      "id": "ev_YtQNOqnwew1aKNOPnr0hNN",
+      "version": "v_ZsdBJU_26rE",
+      "type": "film.completed",
+      "occurred_at": null,
+      "ended_at": null,
+      "occurred_on": "2026-11-28",
+      "date_basis": "declared",
+      "date_precision": "day",
+      "recorded_at": "2026-11-29T10:44:02Z",
+      "group": null,
+      "item": {
+        "ref": "it_b7M9TD5kE9TN_Sp3O5fu1y",
+        "category": "film",
+        "title": "O Último Farol"
+      },
+      "details": {},
+      "source": "app",
+      "confidence": "medium"
+    },
+    {
+      "id": "ev_9nTtpfsDhdfYihdOf2YvJL",
+      "version": "v_y7RqtJY4MTT",
+      "type": "book.completed",
+      "occurred_at": "2026-12-03T23:10:40Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "marked_at",
+      "date_precision": "action",
+      "recorded_at": "2026-12-03T23:10:40Z",
+      "group": null,
+      "item": {
+        "ref": "it_xTXAiGDUtYQS-wdmjdNahw",
+        "category": "book",
+        "title": "Cartas de Inverno"
+      },
+      "details": {},
+      "source": "app",
+      "confidence": "medium"
+    }
+  ],
+  "removed": []
+}

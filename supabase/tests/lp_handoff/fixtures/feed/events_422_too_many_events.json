@@ -1,0 +1,5 @@
+{
+  "contract": "vyllo.activity.v1",
+  "error": "too_many_events",
+  "max_events": 1000
+}

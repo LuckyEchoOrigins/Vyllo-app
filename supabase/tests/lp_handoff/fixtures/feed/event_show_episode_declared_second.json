@@ -1,0 +1,24 @@
+{
+  "id": "ev_lsthaKGHCyw277mMDsg5Px",
+  "version": "v_pvwakowQgoY",
+  "type": "show.episode",
+  "occurred_at": "2026-12-08T21:30:00Z",
+  "ended_at": null,
+  "occurred_on": null,
+  "date_basis": "declared",
+  "date_precision": "second",
+  "recorded_at": "2026-12-09T08:02:51Z",
+  "group": null,
+  "item": {
+    "ref": "it_fB8oHjugH7hRSI5Pi93zzp",
+    "category": "show",
+    "title": "Casa das Dunas"
+  },
+  "details": {
+    "season": 1,
+    "episode": 3,
+    "rewatch": true
+  },
+  "source": "app",
+  "confidence": "medium"
+}

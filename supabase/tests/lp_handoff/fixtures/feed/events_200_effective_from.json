@@ -1,0 +1,165 @@
+{
+  "contract": "vyllo.activity.v1",
+  "status": "complete",
+  "connection_id": "cn_Ex4mpleConnection0001x",
+  "generated_at": "2026-12-11T10:05:00Z",
+  "grant": {
+    "revision": 4,
+    "scopes": [
+      "games",
+      "films",
+      "episodes",
+      "books"
+    ],
+    "detail": "titles",
+    "history_from": "2026-12-01",
+    "updated_at": "2026-12-11T09:30:00Z"
+  },
+  "window": {
+    "from": "2026-11-12",
+    "to": "2026-12-11",
+    "tz": "Europe/Lisbon",
+    "effective_from": "2026-12-01"
+  },
+  "events": [
+    {
+      "id": "ev_9IuBR_GU9IVGPGtrRPJti3",
+      "version": "v_a-6SdhKN1oo",
+      "type": "game.session",
+      "occurred_at": "2026-12-09T20:14:03Z",
+      "ended_at": "2026-12-09T21:52:40Z",
+      "occurred_on": null,
+      "date_basis": "measured",
+      "date_precision": "second",
+      "recorded_at": "2026-12-09T21:53:10Z",
+      "group": null,
+      "item": {
+        "ref": "it_8VwPYb57klZakEI5VVAUHG",
+        "category": "game",
+        "title": "Lanterna do Norte"
+      },
+      "details": {
+        "duration_seconds": 5917
+      },
+      "source": "playtime",
+      "confidence": "high"
+    },
+    {
+      "id": "ev_dZnHqxh65Trc3q7aZmTk3e",
+      "version": "v_sXoRhDQ8vvK",
+      "type": "show.episode",
+      "occurred_at": "2026-12-10T22:41:07Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "marked_at",
+      "date_precision": "action",
+      "recorded_at": "2026-12-10T22:41:07Z",
+      "group": "gr_lLJESKynpPPV95OT3idUh0",
+      "item": {
+        "ref": "it_UgCENwHwN08fFfsCRfUUho",
+        "category": "show",
+        "title": "Maré Alta"
+      },
+      "details": {
+        "season": 2,
+        "episode": 5,
+        "rewatch": false
+      },
+      "source": "app",
+      "confidence": "high"
+    },
+    {
+      "id": "ev_z-LfnjxtwiqmJ32_kuWr0_",
+      "version": "v_SmA8pSZPzNV",
+      "type": "show.episode",
+      "occurred_at": "2026-12-10T22:41:07Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "marked_at",
+      "date_precision": "action",
+      "recorded_at": "2026-12-10T22:41:07Z",
+      "group": "gr_lLJESKynpPPV95OT3idUh0",
+      "item": {
+        "ref": "it_UgCENwHwN08fFfsCRfUUho",
+        "category": "show",
+        "title": "Maré Alta"
+      },
+      "details": {
+        "season": 2,
+        "episode": 6,
+        "rewatch": false
+      },
+      "source": "app",
+      "confidence": "high"
+    },
+    {
+      "id": "ev_lsthaKGHCyw277mMDsg5Px",
+      "version": "v_pvwakowQgoY",
+      "type": "show.episode",
+      "occurred_at": "2026-12-08T21:30:00Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "declared",
+      "date_precision": "second",
+      "recorded_at": "2026-12-09T08:02:51Z",
+      "group": null,
+      "item": {
+        "ref": "it_fB8oHjugH7hRSI5Pi93zzp",
+        "category": "show",
+        "title": "Casa das Dunas"
+      },
+      "details": {
+        "season": 1,
+        "episode": 3,
+        "rewatch": true
+      },
+      "source": "app",
+      "confidence": "medium"
+    },
+    {
+      "id": "ev_FzC8ui2fr8HOEEma9IQubL",
+      "version": "v_M6MmPmoo7oS",
+      "type": "show.episode",
+      "occurred_at": null,
+      "ended_at": null,
+      "occurred_on": "2026-12-07",
+      "date_basis": "declared",
+      "date_precision": "day",
+      "recorded_at": "2026-12-09T08:02:51Z",
+      "group": null,
+      "item": {
+        "ref": "it_fB8oHjugH7hRSI5Pi93zzp",
+        "category": "show",
+        "title": "Casa das Dunas"
+      },
+      "details": {
+        "season": 1,
+        "episode": 2,
+        "rewatch": false
+      },
+      "source": "app",
+      "confidence": "medium"
+    },
+    {
+      "id": "ev_ad44L6d9sELrogwI27OPkU",
+      "version": "v_CHKrBD6k381",
+      "type": "book.completed",
+      "occurred_at": "2026-12-03T23:10:40Z",
+      "ended_at": null,
+      "occurred_on": null,
+      "date_basis": "marked_at",
+      "date_precision": "action",
+      "recorded_at": "2026-12-03T23:10:40Z",
+      "group": null,
+      "item": {
+        "ref": "it_qgHI9e4ADXOxhMT_i1OHnf",
+        "category": "book",
+        "title": "Cartas de Inverno"
+      },
+      "details": {},
+      "source": "app",
+      "confidence": "medium"
+    }
+  ],
+  "removed": []
+}

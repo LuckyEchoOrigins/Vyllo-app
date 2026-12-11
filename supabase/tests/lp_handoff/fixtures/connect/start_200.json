@@ -1,0 +1,7 @@
+{
+  "contract": "vyllo.activity.v1",
+  "user_code": "KTRV-BQXM",
+  "device_code": "dc_device_EXAMPLE_not_real_device_EXAMPLE_not_",
+  "expires_in": 600,
+  "interval": 5
+}

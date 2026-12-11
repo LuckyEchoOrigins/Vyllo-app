@@ -1,0 +1,5 @@
+{
+  "contract": "vyllo.activity.v1",
+  "error": "rate_limited",
+  "retry_after": 1800
+}

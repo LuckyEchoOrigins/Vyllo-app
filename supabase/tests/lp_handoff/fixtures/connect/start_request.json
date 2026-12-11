@@ -1,0 +1,10 @@
+{
+  "client": "life_patterns",
+  "scopes": [
+    "games",
+    "films",
+    "episodes",
+    "books"
+  ],
+  "detail": "titles"
+}

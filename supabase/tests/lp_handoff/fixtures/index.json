@@ -1,0 +1,278 @@
+[
+  {
+    "file": "connect/start_request.json",
+    "endpoint": "POST /lp-connect/v1/start",
+    "http_status": null,
+    "headers": null,
+    "schema": "#/$defs/StartRequest",
+    "note": "Corpo do pedido. A Life Patterns pede; o utilizador pode dar menos na Vyllo."
+  },
+  {
+    "file": "connect/start_200.json",
+    "endpoint": "POST /lp-connect/v1/start",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/StartResponse",
+    "note": "Mostrar user_code ao utilizador. device_code fica só na Life Patterns (nunca se mostra)."
+  },
+  {
+    "file": "connect/start_400_invalid_request.json",
+    "endpoint": "POST /lp-connect/v1/start",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "client, scopes ou detail inválidos, ou corpo com mais de 4 KB."
+  },
+  {
+    "file": "connect/start_429_rate_limited.json",
+    "endpoint": "POST /lp-connect/v1/start",
+    "http_status": 429,
+    "headers": {
+      "Retry-After": "1800"
+    },
+    "schema": "#/$defs/ErrorResponse",
+    "note": "10 pedidos por hora por IP, ou demasiados pedidos pendentes no total."
+  },
+  {
+    "file": "connect/token_request.json",
+    "endpoint": "POST /lp-connect/v1/token",
+    "http_status": null,
+    "headers": null,
+    "schema": "#/$defs/TokenRequest",
+    "note": "Corpo do pedido, repetido de interval em interval segundos."
+  },
+  {
+    "file": "connect/token_400_authorization_pending.json",
+    "endpoint": "POST /lp-connect/v1/token",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "O utilizador ainda não decidiu. Tentar de novo depois de interval."
+  },
+  {
+    "file": "connect/token_400_slow_down.json",
+    "endpoint": "POST /lp-connect/v1/token",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Pedido antes de passarem 5 s. Aumentar o intervalo em 5 s (RFC 8628)."
+  },
+  {
+    "file": "connect/token_400_access_denied.json",
+    "endpoint": "POST /lp-connect/v1/token",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "O utilizador recusou na Vyllo. Parar."
+  },
+  {
+    "file": "connect/token_400_expired_token.json",
+    "endpoint": "POST /lp-connect/v1/token",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Código expirado (10 min), já usado, ou device_code desconhecido. Pedir novo start."
+  },
+  {
+    "file": "connect/token_200.json",
+    "endpoint": "POST /lp-connect/v1/token",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/TokenResponse",
+    "note": "Uma única vez. Guardar access_token no armazenamento seguro; o grant é o que o utilizador deu (aqui: sem filmes, 30 dias)."
+  },
+  {
+    "file": "feed/connection_200.json",
+    "endpoint": "GET /lp-feed/v1/connection",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/ConnectionResponse",
+    "note": "Para descobrir mudanças de permissão (grant.revision) sem pedir eventos."
+  },
+  {
+    "file": "feed/events_200_titles.json",
+    "endpoint": "GET /lp-feed/v1/events?from=2026-11-12&to=2026-12-11&tz=Europe/Lisbon",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/EventsResponse",
+    "note": "Os 5 tipos, com títulos. Inclui um episódio declarado com hora, uma série mista (agregado antigo) e um evento removido."
+  },
+  {
+    "file": "feed/events_200_basic.json",
+    "endpoint": "GET /lp-feed/v1/events?from=2026-11-12&to=2026-12-11&tz=Europe/Lisbon",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/EventsResponse",
+    "note": "As mesmas linhas com detail=basic: sem títulos, sem temporada/episódio nem last_label. Os ids não mudam; as versões sim."
+  },
+  {
+    "file": "feed/events_200_effective_from.json",
+    "endpoint": "GET /lp-feed/v1/events?from=2026-11-12&to=2026-12-11&tz=Europe/Lisbon",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/EventsResponse",
+    "note": "history_from depois de from: effective_from mostra o primeiro dia realmente coberto. Nada antes de 2026-12-01."
+  },
+  {
+    "file": "feed/events_200_empty.json",
+    "endpoint": "GET /lp-feed/v1/events?from=2026-12-11&to=2026-12-11&tz=Europe/Lisbon",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/EventsResponse",
+    "note": "Dia sem atividade: resposta completa e vazia (não é uma falha)."
+  },
+  {
+    "file": "feed/events_200_new_connection.json",
+    "endpoint": "GET /lp-feed/v1/events?from=2026-11-12&to=2026-12-11&tz=Europe/Lisbon",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/EventsResponse",
+    "note": "As mesmas linhas numa ligação nova: ids e refs diferentes. Nunca deduplicar por título e data."
+  },
+  {
+    "file": "feed/events_400_invalid_request.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Falta from, to ou tz."
+  },
+  {
+    "file": "feed/events_400_invalid_window.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Data mal escrita ou to antes de from."
+  },
+  {
+    "file": "feed/events_400_invalid_tz.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 400,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "tz tem de ser IANA (Europe/Lisbon). UTC+1, GMT+0 ou +01:00 são recusados."
+  },
+  {
+    "file": "feed/events_422_window_too_long.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 422,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Mais de 31 dias (inclusive)."
+  },
+  {
+    "file": "feed/events_422_too_many_events.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 422,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Mais de 1000 eventos em vários dias: pedir janelas menores (nada é cortado)."
+  },
+  {
+    "file": "feed/events_422_day_too_large.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 422,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Mais de 5000 eventos num só dia: não há forma de pedir menos; tratar como falha desse dia."
+  },
+  {
+    "file": "feed/401_invalid_token.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 401,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Token em falta, mal formado ou desconhecido (incluindo tokens de sessão Vyllo)."
+  },
+  {
+    "file": "feed/401_connection_revoked.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 401,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Desligada (na Vyllo ou na Life Patterns) ou conta apagada. Purgar os dados da Vyllo."
+  },
+  {
+    "file": "feed/401_connection_expired.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 401,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Sem uso há 180 dias. Purgar e pedir nova ligação."
+  },
+  {
+    "file": "feed/429_rate_limited.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 429,
+    "headers": {
+      "Retry-After": "42"
+    },
+    "schema": "#/$defs/ErrorResponse",
+    "note": "events: 30/min e 120/h; connection: 120/h. Esperar Retry-After."
+  },
+  {
+    "file": "feed/404_not_found.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 404,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Caminho desconhecido."
+  },
+  {
+    "file": "feed/405_method_not_allowed.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 405,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "lp-feed só aceita GET; lp-connect só POST."
+  },
+  {
+    "file": "feed/503_unavailable.json",
+    "endpoint": "GET /lp-feed/v1/*",
+    "http_status": 503,
+    "headers": null,
+    "schema": "#/$defs/ErrorResponse",
+    "note": "Falha temporária da Vyllo. Tentar mais tarde; não apagar nada."
+  },
+  {
+    "file": "permissions/rev1_initial.json",
+    "endpoint": "GET /lp-feed/v1/connection",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/ConnectionResponse",
+    "note": "Aprovado: tudo, com títulos, desde 2026-11-11."
+  },
+  {
+    "file": "permissions/rev2_without_films.json",
+    "endpoint": "GET /lp-feed/v1/connection",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/ConnectionResponse",
+    "note": "Filmes retirados: purgar os filmes guardados e deixar de os pedir."
+  },
+  {
+    "file": "permissions/rev3_basic.json",
+    "endpoint": "GET /lp-feed/v1/connection",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/ConnectionResponse",
+    "note": "Passou a basic: apagar os títulos (e temporada/episódio) guardados em cache; voltar a pedir a janela."
+  },
+  {
+    "file": "permissions/rev4_history.json",
+    "endpoint": "GET /lp-feed/v1/connection",
+    "http_status": 200,
+    "headers": null,
+    "schema": "#/$defs/ConnectionResponse",
+    "note": "Histórico encurtado: apagar o que for anterior a 2026-12-01."
+  },
+  {
+    "file": "feed/event_show_episode_declared_second.json",
+    "endpoint": "(um elemento de events[])",
+    "http_status": null,
+    "headers": null,
+    "schema": "#/$defs/event",
+    "note": "date_basis declared com date_precision second: o utilizador indicou dia e hora. confidence medium."
+  }
+]

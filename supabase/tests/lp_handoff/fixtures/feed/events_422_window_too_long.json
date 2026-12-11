@@ -1,0 +1,5 @@
+{
+  "contract": "vyllo.activity.v1",
+  "error": "window_too_long",
+  "max_days": 31
+}
