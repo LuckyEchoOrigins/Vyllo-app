@@ -15,6 +15,7 @@ import {
   randomToken,
   type RawEvent,
   removedId,
+  safeError,
   userCode,
   validTz,
 } from '../_shared/lp.ts'
@@ -178,4 +179,17 @@ test('datas: medida, declarada e de marcação preservadas', async () => {
   assert.equal(film.ended_at, null)
   assert.deepEqual(film.details, {})
   await assert.rejects(buildEvent(raw({ occurred_at: null, occurred_on: null }), k, 'titles'))
+})
+
+test('logs: só mensagens próprias sem argumentos; do resto só o nome do erro', () => {
+  assert.equal(safeError(new Error('rpc lp_session 503')), 'rpc lp_session 503')
+  assert.equal(safeError(new Error('evento sem data')), 'evento sem data')
+  let parse: unknown
+  try { JSON.parse('not json ref_secret abc') } catch (e) { parse = e }
+  assert.equal(safeError(parse), 'SyntaxError')
+  assert.equal(safeError(new TypeError('error sending request for url (https://x.supabase.co/rest/v1/rpc/lp_session)')), 'TypeError')
+  assert.equal(safeError(new Error('rpc lp_session 503 vlp_abc')), 'Error')
+  assert.equal(safeError('vlp_abc'), 'error')
+  const odd = new Error('x'); odd.name = 'vlp_' + 'a'.repeat(43)
+  assert.equal(safeError(odd), 'Error')
 })

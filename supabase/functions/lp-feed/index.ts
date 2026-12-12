@@ -26,6 +26,7 @@ import {
   type RawEvent,
   removedId,
   routePath,
+  safeError,
   sha256Hex,
 } from '../_shared/lp.ts'
 
@@ -143,8 +144,8 @@ Deno.serve(async (req) => {
   try {
     return await handler(req)
   } catch (error) {
-    // Só o nome do passo e o estado HTTP da base de dados (ver service_db.ts).
-    console.error('lp-feed', error instanceof Error ? error.message : 'error')
+    // Só o nome do passo e safeError (nunca a mensagem do runtime).
+    console.error('lp-feed', safeError(error))
     return errorResponse(503, 'unavailable')
   }
 })

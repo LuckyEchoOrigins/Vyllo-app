@@ -254,3 +254,17 @@ export function routePath(url: string, fn: 'lp-connect' | 'lp-feed'): string {
   const i = path.indexOf('/' + fn)
   return i < 0 ? path : path.slice(i + fn.length + 1) || '/'
 }
+
+/**
+ * O que se pode registar de um erro inesperado. Só as mensagens próprias, sem
+ * argumentos (`rpc <função> <estado HTTP>` e as duas de buildEvent); de tudo o
+ * resto só o nome (SyntaxError, TypeError, TimeoutError...). As mensagens do
+ * runtime podem trazer partes da resposta da base de dados (o JSON.parse do V8
+ * cita o início do texto) ou o URL de um fetch, e nunca vão para os logs.
+ */
+export function safeError(error: unknown): string {
+  if (!(error instanceof Error)) return 'error'
+  if (/^rpc lp_[a-z_]+ \d{3}$/.test(error.message)) return error.message
+  if (error.message === 'instante inválido' || error.message === 'evento sem data') return error.message
+  return /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error'
+}
