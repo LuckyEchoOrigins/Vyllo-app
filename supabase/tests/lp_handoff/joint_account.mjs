@@ -9,6 +9,11 @@
 //   create  cria a conta fictícia da validação conjunta com os dados abaixo.
 //           NÃO a põe no piloto (isso é um passo à parte, com aprovação).
 //           O email e a palavra-passe vão só para [ficheiro] (fora do repositório).
+//   pilot   põe a conta de [ficheiro] na lista de piloto (só staging, com aprovação).
+//   dates   lista as datas efetivas (hora de Lisboa) de cada acontecimento da conta.
+//   reseed  volta a criar os dados com datas contadas a partir de hoje (mantém a
+//           conta e o piloto; recusa se houver uma ligação ativa).
+//   unpilot tira a conta do piloto (mantém a conta e os dados).
 //   change  aplica à conta de [ficheiro] as alterações (episódio desmarcado, data
 //           de filme alterada, sessão apagada, livro reaberto), para testar a
 //           segunda sincronização.
@@ -26,7 +31,8 @@ import { fileURLToPath } from 'node:url'
 
 const PRODUCTION = 'awlluazqkdvfpqzbwyfe'
 const [mode, ref, keysPath, workdir, modules, file] = process.argv.slice(2)
-if (!['verify', 'create', 'change', 'delete'].includes(mode)) throw new Error('modo: verify | create | change | delete')
+const MODES = ['verify', 'create', 'pilot', 'dates', 'reseed', 'change', 'unpilot', 'delete']
+if (!MODES.includes(mode)) throw new Error('modo: ' + MODES.join(' | '))
 if (!ref || ref === PRODUCTION) throw new Error('recusado: nunca em produção')
 const linked = readFileSync(`${workdir}/supabase/.temp/project-ref`, 'utf8').trim()
 if (linked !== ref) throw new Error(`a pasta está ligada a ${linked}, não a ${ref}`)
@@ -103,7 +109,9 @@ async function signIn(email, password) {
   return s.access_token
 }
 
-const day = (offset = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(new Date(Date.now() + offset * 86_400_000))
+// Dia de referência dos dados: hoje ao semear; o dia gravado no ficheiro para change e dates.
+let BASE = Date.now()
+const day = (offset = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(new Date(BASE + offset * 86_400_000))
 const at = (offset, hhmm) => `'${day(offset)} ${hhmm}:00+00'`
 const q = (s) => `'${String(s).replaceAll("'", "''")}'`
 
@@ -192,12 +200,15 @@ function change(uid) {
   `)
 }
 
-function wipe(uids) {
+function wipe(uids, { dataOnly = false } = {}) {
   const ids = uids.map(q).join(', ')
-  sql(`
+  if (!dataOnly) {
+    sql(`
     delete from public.lp_pilot_users where user_id in (${ids});
     delete from public.lp_connections where user_id in (${ids});
-    delete from public.lp_connection_requests where user_id in (${ids});
+    delete from public.lp_connection_requests where user_id in (${ids});`)
+  }
+  sql(`
     delete from public.activity_log where user_id in (${ids});
     delete from public.episode_watches where user_id in (${ids});
     delete from public.episode_actions where user_id in (${ids});
@@ -210,6 +221,54 @@ function wipe(uids) {
 
 async function deleteUser(id) {
   await fetch(`${base}/auth/v1/admin/users/${id}`, { method: 'DELETE', headers: admin })
+}
+
+/** Datas efetivas na hora de Lisboa, por tipo, como o feed as mostra. */
+function dates(userId) {
+  const uid = q(userId)
+  const L = "at time zone 'Europe/Lisbon'"
+  const dated = `rn = 1 and i.status = 'completed' and i.end_date ~ '^\\d{4}-\\d{2}-\\d{2}$'`
+  const rows = sql(`
+    select 'game.session' t, coalesce(i.title, g.title) title, to_char(s.started_at ${L}, 'YYYY-MM-DD HH24:MI') quando,
+           'measured' base,
+           (coalesce(s.duration_seconds, extract(epoch from s.ended_at - s.started_at)::int) / 60) || ' min' extra,
+           case when coalesce(s.duration_seconds, extract(epoch from s.ended_at - s.started_at)::int) >= 300
+                then 'sim' else 'não (menos de 5 min)' end aparece
+      from public.playtime_sessions s
+      left join public.items i on i.id = s.item_id
+      left join public.games g on g.id = s.game_id
+     where s.user_id = ${uid}
+    union all
+    select 'show.episode', i.title,
+           coalesce(to_char(w.watched_at ${L}, 'YYYY-MM-DD HH24:MI'), to_char(w.watched_on, 'YYYY-MM-DD')),
+           w.watched_basis || case when w.watched_on is not null then ' (dia)'
+                                   when w.watched_basis = 'declared' then ' (hora)' else '' end,
+           'T' || w.season || ' E' || w.episode || ' · ' || w.source,
+           case when w.watched_basis not in ('marked_at', 'declared') or w.source not in ('app', 'widget', 'web') then 'não (importado)'
+                when w.state = 'removed' then 'em removed' else 'sim' end
+      from public.episode_watches w join public.items i on i.id = w.item_id
+     where w.user_id = ${uid}
+    union all
+    select 'show.episodes', i.title, to_char(a.created_at ${L}, 'YYYY-MM-DD HH24:MI'), 'marked_at',
+           a.delta::int || ' ep. · ' || coalesce(a.note, '') || case when a.field = 'episodes_rewatch' then ' · revisão' else '' end,
+           case when a.watch_batch is null then 'sim' else 'não (espelha episódios individuais)' end
+      from public.activity_log a join public.items i on i.id = a.item_id
+     where a.user_id = ${uid} and a.field in ('episodes', 'episodes_rewatch')
+    union all
+    select i.category || '.completed', i.title,
+           case when ${dated} then i.end_date else to_char(a.created_at ${L}, 'YYYY-MM-DD HH24:MI') end,
+           case when ${dated} then 'declared (dia)' else 'marked_at' end,
+           'marcado ' || to_char(a.created_at ${L}, 'YYYY-MM-DD HH24:MI'),
+           'sim, se a data estiver no histórico'
+      from (select a.*, row_number() over (partition by a.item_id order by a.created_at desc, a.id desc) rn
+              from public.activity_log a
+             where a.user_id = ${uid} and a.field = 'status' and a.note = 'completed') a
+      join public.items i on i.id = a.item_id
+    order by 1, 3;`)
+  console.log(`Dados semeados a ${day()} (dias de Lisboa). Janela de 30 dias: from = hoje − 29; histórico aprovado: hoje − 30.`)
+  console.log('| Tipo | Título | Data efetiva (Lisboa) | Base | Detalhe | No feed |')
+  console.log('| --- | --- | --- | --- | --- | --- |')
+  for (const r of rows) console.log(`| ${r.t} | ${r.title} | ${r.quando} | ${r.base} | ${r.extra} | ${r.aparece} |`)
 }
 
 const count = (events) => events.reduce((m, e) => ({ ...m, [e.type]: (m[e.type] ?? 0) + 1 }), {})
@@ -288,13 +347,33 @@ if (mode === 'verify') {
   if (existsSync(file)) throw new Error('o ficheiro já existe: apagar primeiro a conta anterior (delete)')
   const u = await createUser('joint')
   seed(u.id)
-  writeFileSync(file, JSON.stringify({ ref, user_id: u.id, email: u.email, password: u.password, created_at: new Date().toISOString() }, null, 2))
+  writeFileSync(file, JSON.stringify({ ref, user_id: u.id, email: u.email, password: u.password, created_at: new Date().toISOString(), seeded_on: day() }, null, 2))
   const n = sql(`select count(*)::int n from public.items where user_id = ${q(u.id)};`)[0].n
   console.log(`conta criada: ${u.email} (${n} itens). Palavra-passe só no ficheiro. Não está no piloto.`)
 } else {
   const acc = JSON.parse(readFileSync(file, 'utf8'))
   if (acc.ref !== ref) throw new Error('a conta é de outro projeto')
-  if (mode === 'change') {
+  const uid = q(acc.user_id)
+  if (mode !== 'reseed') BASE = Date.parse(`${acc.seeded_on ?? acc.created_at.slice(0, 10)}T12:00:00Z`)
+  if (mode === 'pilot') {
+    sql(`insert into public.lp_pilot_users (user_id) values (${uid}) on conflict do nothing;`)
+    const r = sql(`select (select count(*) from public.lp_pilot_users)::int total,
+                          (select count(*) from public.lp_pilot_users where user_id = ${uid})::int conta;`)[0]
+    console.log(`piloto: ${r.total} conta(s) no total; a conta fictícia ${r.conta ? 'está' : 'NÃO está'} na lista`)
+  } else if (mode === 'unpilot') {
+    sql(`delete from public.lp_pilot_users where user_id = ${uid};`)
+    console.log('conta fora do piloto (conta e dados mantidos)')
+  } else if (mode === 'reseed') {
+    const active = sql(`select count(*)::int n from public.lp_connections where user_id = ${uid} and revoked_at is null;`)[0].n
+    if (active) throw new Error('há uma ligação ativa: desligar primeiro')
+    wipe([acc.user_id], { dataOnly: true })
+    seed(acc.user_id)
+    acc.seeded_on = day()
+    writeFileSync(file, JSON.stringify(acc, null, 2))
+    console.log(`dados recriados a partir de ${acc.seeded_on}`)
+  } else if (mode === 'dates') {
+    dates(acc.user_id)
+  } else if (mode === 'change') {
     change(acc.user_id)
     console.log('alterações aplicadas: T1 E4 de Rua dos Correios desmarcado, O Último Farol com nova data, sessão de há 15 dias apagada, Diário de Bordo reaberto')
   } else {
